@@ -6,6 +6,8 @@ const TOOL_DEFINITIONS = [
   { name: "find_references", description: "Find bounded textual references to a name or phrase across workspace source files. Results are textual matches, not semantic language-server references.", input: { query: "non-empty name or phrase", path: "optional relative directory" }, risk: "read" },
   { name: "inspect_imports", description: "Inspect imports and module references in project files.", input: { path: "optional relative file path" }, risk: "read" },
   { name: "discover_tests", description: "Find likely test files in the workspace.", input: {}, risk: "read" },
+  { name: "map_dependencies", description: "Build a bounded heuristic graph of resolvable local imports and reverse dependents. This is not semantic language-server analysis.", input: {}, risk: "read" },
+  { name: "select_relevant_tests", description: "Recommend likely related test files for changed workspace paths. Selection is heuristic and never replaces running the full test suite.", input: { paths: "array of relative file paths" }, risk: "read" },
   { name: "read_project_config", description: "Read known project manifests and configuration files.", input: {}, risk: "read" },
   { name: "git_status", description: "Read git status using a fixed safe command.", input: {}, risk: "read" },
   { name: "git_diff", description: "Read the current unstaged diff using a fixed safe command.", input: {}, risk: "read" },

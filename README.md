@@ -7,7 +7,7 @@ A local-first desktop coding agent built around locally hosted language models.
 - Windows-friendly Electron desktop shell, workspace picker, project browser and local Ollama chat.
 - Bounded workspace context collection with task-relevance ranking.
 - Objective engine that preserves the exact original request and establishes requirements, constraints, exclusions, ambiguities and verifiable acceptance criteria.
-- Project tools for listing, searching and reading files, finding declared symbols and textual references, inspecting imports/tests and common project manifests, inspecting Git status/diff statistics, running explicitly approved test commands, and staging changes for review.
+- Project tools for listing, searching and reading files, finding declared symbols and textual references, inspecting imports/tests and common project manifests, mapping resolvable local dependency edges, recommending related tests with an explicit heuristic/fallback label, inspecting Git status/diff statistics, running explicitly approved test commands, and staging changes for review.
 - Exact-match targeted edit proposals for existing files, with ambiguity checks and preservation of earlier staged changes.
 - Proposal validation by copying the workspace, applying staged changes to that copy, and running explicitly approved tests/checks before human approval. This is a disposable working copy, not an operating-system security sandbox; commands still run with the current user's permissions.
 - Multi-step model/tool orchestration exposed through the desktop UI, with structured protocol validation, iteration limits, repeated-call blocking, cancellation state, action history and explicit task states.

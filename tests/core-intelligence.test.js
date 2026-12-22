@@ -333,3 +333,33 @@ test("runtime resumes a saved task conversation and keeps its workspace binding"
     await fs.rm(storage, { recursive: true, force: true });
   }
 });
+
+const { buildDependencyGraph, selectRelevantTests } = require("../src/agent/project-index");
+
+test("dependency graph resolves local imports and identifies reverse dependents", () => {
+  const files = [
+    { path: "src/service.js", content: "module.exports = 1;" },
+    { path: "src/main.js", content: 'const service = require("./service");' },
+    { path: "tests/service.test.js", content: 'const service = require("../src/service.js");' }
+  ];
+  const graph = buildDependencyGraph(files);
+  assert.deepEqual(graph.edges.map(edge => [edge.from, edge.to]), [
+    ["src/main.js", "src/service.js"],
+    ["tests/service.test.js", "src/service.js"]
+  ]);
+  assert.deepEqual(graph.dependents["src/service.js"], ["src/main.js", "tests/service.test.js"]);
+});
+
+test("relevant test selection prefers resolved imports and falls back to full discovery", () => {
+  const files = [
+    { path: "src/service.js", content: "module.exports = 1;" },
+    { path: "tests/service.test.js", content: 'require("../src/service");' },
+    { path: "tests/other.test.js", content: "assert.equal(1, 1);" }
+  ];
+  const selected = selectRelevantTests(files, ["src/service.js"]);
+  assert.deepEqual(selected.files, ["tests/service.test.js"]);
+  assert.equal(selected.fallbackToAllTests, false);
+  const fallback = selectRelevantTests(files, ["src/unknown.js"]);
+  assert.deepEqual(fallback.files, ["tests/service.test.js", "tests/other.test.js"]);
+  assert.equal(fallback.fallbackToAllTests, true);
+});

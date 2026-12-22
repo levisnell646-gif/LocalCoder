@@ -77,4 +77,54 @@ function buildFileIndex(files) {
   }));
 }
 
-module.exports = { detectLanguage, extractSymbols, extractImports, isTestFile, buildFileIndex };
+function resolveLocalImport(importerPath, source, knownPaths) {
+  if (typeof source !== "string" || !source.startsWith(".")) return null;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(importerPath.replace(/\\\\/g, "/")), source));
+  const candidates = [base, ...[".js", ".cjs", ".mjs", ".jsx", ".ts", ".tsx", ".py", ".rs", ".go", ".java", ".cs", ".json"].map(ext => base + ext),
+    ...["index.js", "index.ts", "__init__.py", "mod.rs"].map(name => path.posix.join(base, name))];
+  return candidates.find(candidate => knownPaths.has(candidate)) || null;
+}
+
+function buildDependencyGraph(files) {
+  const knownPaths = new Set(files.map(file => file.path.replace(/\\\\/g, "/")));
+  const nodes = files.map(file => file.path.replace(/\\\\/g, "/"));
+  const edges = [];
+  for (const file of files) {
+    const importer = file.path.replace(/\\\\/g, "/");
+    for (const item of extractImports(importer, file.content)) {
+      const target = resolveLocalImport(importer, item.source, knownPaths);
+      if (target) edges.push({ from: importer, to: target, line: item.line, source: item.source });
+    }
+  }
+  const dependents = new Map(nodes.map(node => [node, []]));
+  for (const edge of edges) dependents.get(edge.to)?.push(edge.from);
+  return { nodes, edges, dependents: Object.fromEntries([...dependents].map(([key, value]) => [key, value.sort()])) };
+}
+
+function selectRelevantTests(files, changedPaths) {
+  if (!Array.isArray(changedPaths) || !changedPaths.length || changedPaths.some(item => typeof item !== "string")) {
+    throw new Error("At least one changed relative file path is required.");
+  }
+  const normalizedChanges = new Set(changedPaths.map(item => item.replace(/\\\\/g, "/").replace(/^\\.\\//, "")));
+  const graph = buildDependencyGraph(files);
+  const selected = [];
+  const reasons = [];
+  for (const file of files.filter(item => isTestFile(item.path))) {
+    const testPath = file.path.replace(/\\\\/g, "/");
+    const direct = graph.edges.filter(edge => edge.from === testPath && normalizedChanges.has(edge.to));
+    const stems = [...normalizedChanges].filter(changed => {
+      const base = path.posix.basename(changed).replace(/\\.[^.]+$/, "").toLowerCase();
+      const testBase = path.posix.basename(testPath).toLowerCase();
+      return base.length > 2 && testBase.includes(base);
+    });
+    if (direct.length || stems.length) {
+      selected.push(testPath);
+      reasons.push({ path: testPath, relatedFiles: [...new Set([...direct.map(edge => edge.to), ...stems])], method: direct.length ? "resolved-import" : "filename-heuristic" });
+    }
+  }
+  const fallback = selected.length === 0;
+  const filesToRun = fallback ? files.filter(item => isTestFile(item.path)).map(item => item.path.replace(/\\\\/g, "/")) : selected;
+  return { files: filesToRun, reasons, fallbackToAllTests: fallback, method: "heuristic-import-and-filename", note: "Selection is advisory. Run the project's full test suite before final approval." };
+}
+
+module.exports = { detectLanguage, extractSymbols, extractImports, isTestFile, buildFileIndex, resolveLocalImport, buildDependencyGraph, selectRelevantTests };

@@ -5,7 +5,7 @@ const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { validateRelativePath } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
-const { buildFileIndex } = require("./project-index");
+const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
@@ -126,7 +126,7 @@ class ToolExecutor {
         } catch {}
       }
       result = { query: args.query, matches, filesScanned: files.length };
-    } else if (name === "find_symbol" || name === "find_references" || name === "inspect_imports" || name === "discover_tests") {
+    } else if (name === "find_symbol" || name === "find_references" || name === "inspect_imports" || name === "discover_tests" || name === "map_dependencies" || name === "select_relevant_tests") {
       const files = await walkFiles(root);
       const indexedFiles = [];
       let totalBytes = 0;
@@ -164,6 +164,10 @@ class ToolExecutor {
         result = { query: args.query, matches, filesScanned: filesToSearch.length, truncated: matches.length >= 100, semantic: false };
       } else if (name === "inspect_imports") {
         result = index.filter(file => !args.path || file.path === args.path).map(file => ({ path: file.path, imports: file.imports }));
+      } else if (name === "map_dependencies") {
+        result = buildDependencyGraph(indexedFiles);
+      } else if (name === "select_relevant_tests") {
+        result = selectRelevantTests(indexedFiles, args.paths);
       } else {
         result = { files: index.filter(file => file.isTest).map(file => file.path), scanned: index.length };
       }
