@@ -172,19 +172,42 @@ class AgentEngine {
       const parentRelative = path.relative(pending.root, realParent);
       if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("A destination parent escaped the workspace.");
       let currentHash = null;
+      let originalContent = null;
       try {
+        const leafStat = await fs.lstat(absolute);
+        if (leafStat.isSymbolicLink()) throw new Error("Writing through symbolic links is not allowed.");
         const realExisting = await fs.realpath(absolute);
         const existingRelative = path.relative(pending.root, realExisting);
         if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("A destination symlink escaped the workspace.");
-        currentHash = crypto.createHash("sha256").update(await fs.readFile(realExisting)).digest("hex");
+        const existingStat = await fs.stat(realExisting);
+        if (!existingStat.isFile() || existingStat.size > MAX_PROPOSED_FILE_BYTES) throw new Error("A destination is not a safe regular file.");
+        originalContent = await fs.readFile(realExisting);
+        currentHash = crypto.createHash("sha256").update(originalContent).digest("hex");
       } catch (error) { if (error.code !== "ENOENT") throw error; }
       if (currentHash !== item.originalHash) throw new Error("File changed since proposal was generated: " + item.path + ". Generate a fresh proposal.");
-      validated.push({ ...item, absolute });
+      validated.push({ ...item, absolute, originalContent });
     }
-    for (const item of validated) {
-      const temporary = item.absolute + ".localcoder-" + crypto.randomUUID() + ".tmp";
-      await fs.writeFile(temporary, item.content, { encoding: "utf8", flag: "wx" });
-      await fs.rename(temporary, item.absolute);
+
+    const written = [];
+    try {
+      for (const item of validated) {
+        const temporary = item.absolute + ".localcoder-" + crypto.randomUUID() + ".tmp";
+        await fs.writeFile(temporary, item.content, { encoding: "utf8", flag: "wx" });
+        await fs.rename(temporary, item.absolute);
+        written.push(item);
+      }
+    } catch (error) {
+      for (const item of written.reverse()) {
+        try {
+          if (item.originalContent === null) await fs.unlink(item.absolute);
+          else {
+            const rollback = item.absolute + ".localcoder-rollback-" + crypto.randomUUID() + ".tmp";
+            await fs.writeFile(rollback, item.originalContent, { flag: "wx" });
+            await fs.rename(rollback, item.absolute);
+          }
+        } catch {}
+      }
+      throw new Error("Applying the proposal failed; LocalCoder attempted to roll back every completed write. " + error.message);
     }
     this.pending.delete(token);
     return { applied: validated.map(item => item.path) };
