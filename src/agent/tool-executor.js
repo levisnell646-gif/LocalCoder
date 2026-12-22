@@ -193,10 +193,16 @@ class ToolExecutor {
         const safe = validateRelativePath(change.path);
         if (seen.has(safe.toLowerCase())) throw new Error("Duplicate proposed path.");
         seen.add(safe.toLowerCase());
-        const absolute = await resolveInside(root, safe);
-        const stat = await fs.stat(absolute);
-        if (!stat.isFile() || stat.size > MAX_READ_BYTES) throw new Error("Targeted edits require an existing regular file under 80 KB.");
-        let content = await fs.readFile(absolute, "utf8");
+        const stagedExisting = this.proposal?.changes.find(item => item.path === safe);
+        let content;
+        if (stagedExisting) {
+          content = stagedExisting.content;
+        } else {
+          const absolute = await resolveInside(root, safe);
+          const stat = await fs.stat(absolute);
+          if (!stat.isFile() || stat.size > MAX_READ_BYTES) throw new Error("Targeted edits require an existing regular file under 80 KB.");
+          content = await fs.readFile(absolute, "utf8");
+        }
         for (const edit of change.edits) {
           if (!edit || typeof edit.find !== "string" || !edit.find.length || typeof edit.replace !== "string") {
             throw new Error("Every targeted edit needs non-empty find text and replacement text.");
@@ -211,8 +217,10 @@ class ToolExecutor {
         if (Buffer.byteLength(content) > 120000) throw new Error("A proposed file exceeds 120 KB.");
         changes.push({ path: safe, content });
       }
-      this.proposal = { summary: args.summary.trim(), changes, editMode: "targeted" };
-      result = { stagedForHumanReview: true, editMode: "targeted", files: changes.map(item => item.path), note: "Exact-match edits were composed into proposed file contents. No files were written; human approval is required." };
+      const merged = new Map((this.proposal?.changes || []).map(item => [item.path, item]));
+      for (const change of changes) merged.set(change.path, change);
+      this.proposal = { summary: args.summary.trim(), changes: [...merged.values()], editMode: "targeted" };
+      result = { stagedForHumanReview: true, editMode: "targeted", files: this.proposal.changes.map(item => item.path), note: "Exact-match edits were composed into proposed file contents, preserving other staged files. No files were written; human approval is required." };
     } else if (name === "propose_changes") {
       if (!args || typeof args.summary !== "string" || !args.summary.trim() || !Array.isArray(args.changes) || !args.changes.length || args.changes.length > 8) {
         throw new Error("A proposal needs a summary and between 1 and 8 changes.");

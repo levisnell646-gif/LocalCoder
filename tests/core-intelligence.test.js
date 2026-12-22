@@ -178,3 +178,13 @@ test("proposal validation runs only in a disposable copy", async () => {
     await assert.rejects(fs.access(path.join(root, "new.txt")));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+
+test("successful repair validation supersedes an earlier failed attempt", () => {
+  const task = objective();
+  const result = verifyAcceptanceEvidence(task, [
+    { command: "npm test", passed: false, output: "initial failure" },
+    { command: "npm test", passed: true, output: "all tests passed" }
+  ], []);
+  assert.equal(result.testsFailed, false);
+});

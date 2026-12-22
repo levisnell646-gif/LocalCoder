@@ -152,7 +152,9 @@ function verifyAcceptanceEvidence(objective, evidence, testResults = [], observa
     const status = claimedStatus === "passed" && !evidenceObserved ? "unverified" : claimedStatus;
     return { id: criterion.id, description: criterion.description, status, evidence: citedEvidence || "No evidence supplied.", evidenceObserved };
   });
-  const testsFailed = testResults.some(result => result.passed === false);
+  const latestByCommand = new Map();
+  for (const result of testResults) if (result && typeof result.command === "string") latestByCommand.set(result.command, result);
+  const testsFailed = [...latestByCommand.values()].some(result => result.passed === false);
   const allPassed = criteria.every(item => item.status === "passed") && !testsFailed;
   return { complete: allPassed, criteria, testsFailed, testsRun: testResults.length };
 }
