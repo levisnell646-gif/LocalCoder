@@ -239,22 +239,35 @@ class AgentEngine {
     try {
       for (const item of validated) {
         const temporary = item.absolute + ".localcoder-" + crypto.randomUUID() + ".tmp";
-        await fs.writeFile(temporary, item.content, { encoding: "utf8", flag: "wx" });
-        await fs.rename(temporary, item.absolute);
-        written.push(item);
+        try {
+          await fs.writeFile(temporary, item.content, { encoding: "utf8", flag: "wx" });
+          await fs.rename(temporary, item.absolute);
+          written.push(item);
+        } finally {
+          await fs.rm(temporary, { force: true }).catch(() => {});
+        }
       }
     } catch (error) {
+      const rollbackFailures = [];
       for (const item of written.reverse()) {
+        let rollbackTemporary = null;
         try {
           if (item.originalContent === null) await fs.unlink(item.absolute);
           else {
-            const rollback = item.absolute + ".localcoder-rollback-" + crypto.randomUUID() + ".tmp";
-            await fs.writeFile(rollback, item.originalContent, { flag: "wx" });
-            await fs.rename(rollback, item.absolute);
+            rollbackTemporary = item.absolute + ".localcoder-rollback-" + crypto.randomUUID() + ".tmp";
+            await fs.writeFile(rollbackTemporary, item.originalContent, { flag: "wx" });
+            await fs.rename(rollbackTemporary, item.absolute);
           }
-        } catch {}
+        } catch (rollbackError) {
+          rollbackFailures.push(item.path + ": " + rollbackError.message);
+        } finally {
+          if (rollbackTemporary) await fs.rm(rollbackTemporary, { force: true }).catch(() => {});
+        }
       }
-      throw new Error("Applying the proposal failed; LocalCoder attempted to roll back every completed write. " + error.message);
+      const rollbackMessage = rollbackFailures.length
+        ? " Rollback could not restore: " + rollbackFailures.join("; ")
+        : " Previously completed writes were rolled back.";
+      throw new Error("Applying the proposal failed." + rollbackMessage + " " + error.message);
     }
     this.pending.delete(token);
     return { applied: validated.map(item => item.path) };
