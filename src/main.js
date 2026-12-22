@@ -1,0 +1,89 @@
+const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const path = require("node:path");
+const fs = require("node:fs/promises");
+const { spawn } = require("node:child_process");
+let mainWindow;
+let workspaceRoot = null;
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440, height: 920, minWidth: 980, minHeight: 680,
+    backgroundColor: "#0b0d12", title: "LocalCoder",
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  mainWindow.loadFile(path.join(__dirname, "index.html"));
+}
+
+function insideWorkspace(candidate) {
+  if (!workspaceRoot) throw new Error("Choose a workspace first.");
+  const resolved = path.resolve(workspaceRoot, candidate || ".");
+  const relative = path.relative(workspaceRoot, resolved);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("That path is outside the selected workspace.");
+  return resolved;
+}
+
+ipcMain.handle("workspace:choose", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, { properties: ["openDirectory", "createDirectory"] });
+  if (result.canceled || !result.filePaths[0]) return null;
+  workspaceRoot = await fs.realpath(result.filePaths[0]);
+  return { path: workspaceRoot, name: path.basename(workspaceRoot) };
+});
+
+ipcMain.handle("workspace:list", async (_event, relativePath = ".") => {
+  const directory = insideWorkspace(relativePath);
+  const realDirectory = await fs.realpath(directory);
+  insideWorkspace(path.relative(workspaceRoot, realDirectory));
+  const entries = await fs.readdir(realDirectory, { withFileTypes: true });
+  return entries.filter(entry => !["node_modules", ".git", "dist", "build"].includes(entry.name))
+    .map(entry => ({ name: entry.name, type: entry.isDirectory() ? "directory" : "file" }))
+    .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === "directory" ? -1 : 1);
+});
+
+ipcMain.handle("workspace:read", async (_event, relativePath) => {
+  const file = insideWorkspace(relativePath);
+  const realFile = await fs.realpath(file);
+  insideWorkspace(path.relative(workspaceRoot, realFile));
+  const stat = await fs.stat(realFile);
+  if (!stat.isFile() || stat.size > 1_000_000) throw new Error("Only files under 1 MB can be opened in this view.");
+  return fs.readFile(realFile, "utf8");
+});
+
+ipcMain.handle("ollama:status", async () => {
+  try {
+    const response = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(2500) });
+    if (!response.ok) throw new Error("Ollama returned " + response.status);
+    const data = await response.json();
+    return { connected: true, models: (data.models || []).map(model => model.name) };
+  } catch (error) { return { connected: false, models: [], error: error.message }; }
+});
+
+ipcMain.handle("ollama:chat", async (_event, payload) => {
+  if (!payload || typeof payload.model !== "string" || typeof payload.message !== "string") throw new Error("A model and message are required.");
+  const response = await fetch("http://127.0.0.1:11434/api/chat", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: payload.model, stream: false, messages: [{ role: "user", content: payload.message }] }),
+    signal: AbortSignal.timeout(120000)
+  });
+  if (!response.ok) throw new Error("Ollama request failed: " + response.status);
+  const data = await response.json();
+  return data.message?.content || "";
+});
+
+const SAFE_COMMANDS = new Set(["npm test", "npm run check", "git status --short", "git diff --check", "git diff --stat"]);
+ipcMain.handle("terminal:run", async (_event, command) => {
+  if (typeof command !== "string" || !SAFE_COMMANDS.has(command)) throw new Error("This command is not in the initial approved command list.");
+  return new Promise((resolve, reject) => {
+    const parts = command.split(" ");
+    const child = spawn(parts[0], parts.slice(1), { cwd: insideWorkspace("."), shell: false, windowsHide: true });
+    let output = "";
+    const collect = chunk => { output += chunk.toString(); if (output.length > 200000) child.kill(); };
+    child.stdout.on("data", collect); child.stderr.on("data", collect);
+    child.on("error", reject); child.on("close", code => resolve({ code, output }));
+  });
+});
+
+app.whenReady().then(() => {
+  createWindow();
+  app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });

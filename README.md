@@ -1,24 +1,53 @@
 # LocalCoder
 
-A fully local coding agent designed to inspect, plan, edit, test, and verify software projects using locally hosted language models.
+A local-first desktop coding agent designed to inspect, plan, edit, test, and verify software projects using locally hosted language models.
 
-## Status
+## Current foundation
 
-Early development. The initial target is Windows, with Ollama as the first local model runtime. Model inference is intended to run on the user's machine; no paid model API is required.
+The first milestone is a Windows-friendly Electron desktop shell with:
+- A workspace picker and basic project file browser.
+- A local Ollama connection check and installed-model selector.
+- A chat panel that sends prompts directly to Ollama on `127.0.0.1`.
+- A context-isolated Electron preload bridge and restrictive Content Security Policy.
+- A small smoke-test suite.
 
-## Core principles
+This is a foundation, not yet a full autonomous coding agent. It does not currently edit project files or run arbitrary shell commands.
 
-- Restrict all file operations to an explicitly selected workspace.
-- Present plans and diffs before applying changes.
-- Require approval for file writes and potentially risky terminal commands.
-- Keep an auditable record of tool activity and verification results.
-- Never report success unless the relevant checks actually ran and passed.
+## Requirements
 
-## Planned components
+- Node.js 20 or newer
+- npm
+- Ollama installed locally
+- A locally downloaded chat/coding model in Ollama
 
-- Desktop application shell
-- Local model/runtime adapter
-- Workspace inspection and search
-- Structured planning and bounded agent loop
-- Approval-gated file editing and terminal execution
-- Test runner, diff review, and audit log
+## Run
+
+```powershell
+npm install
+ollama pull qwen2.5-coder:7b
+npm start
+```
+
+The model above is an example, not a hardware-optimized recommendation. Choose model size and quantization based on available system RAM and GPU memory.
+
+## Test
+
+```powershell
+npm test
+npm run check
+```
+
+## Privacy and safety
+
+Prompts are sent to the local Ollama service at `127.0.0.1:11434`. The application does not require a paid model API. The initial terminal bridge intentionally permits only a small set of read-oriented verification commands; file editing and broader command execution are not implemented yet.
+
+Workspace operations are restricted to the explicitly selected folder. Future write and execution features must use visible previews, approval gates, bounded execution, and an audit trail.
+
+## Roadmap
+
+1. Desktop shell and local runtime connection.
+2. Reliable codebase indexing and retrieval.
+3. Structured task planning and agent orchestration.
+4. Approval-gated patch application and rollback.
+5. Controlled terminal/test execution and independent verification.
+6. Hardware-aware local model setup and optional VS Code integration.
