@@ -162,3 +162,19 @@ test("targeted edit proposals require exact matches and never write files", asyn
     }), /expected 1 occurrence/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+
+test("proposal validation runs only in a disposable copy", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-validate-"));
+  try {
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
+    await fs.mkdir(path.join(root, "tests"));
+    await fs.writeFile(path.join(root, "tests", "sample.test.js"), "const test = require('node:test'); const assert = require('node:assert/strict'); test('sample', () => assert.equal(1 + 1, 2));\\n");
+    const executor = new ToolExecutor({ root, commandApproval: true });
+    await executor.execute("propose_changes", { summary: "Add a test file", changes: [{ path: "new.txt", content: "staged" }] });
+    const result = await executor.execute("validate_proposal", { command: "npm test" });
+    assert.equal(result.isolated, true);
+    assert.equal(result.realWorkspaceModified, false);
+    await assert.rejects(fs.access(path.join(root, "new.txt")));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

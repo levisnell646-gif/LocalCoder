@@ -8,7 +8,8 @@ const TOOL_DEFINITIONS = [
   { name: "read_project_config", description: "Read known project manifests and configuration files.", input: {}, risk: "read" },
   { name: "git_status", description: "Read git status using a fixed safe command.", input: {}, risk: "read" },
   { name: "git_diff", description: "Read the current unstaged diff using a fixed safe command.", input: {}, risk: "read" },
-  { name: "run_tests", description: "Run only the project's approved npm test or npm run check command.", input: { command: "npm test | npm run check" }, risk: "execute-approved" },
+  { name: "run_tests", description: "Run approved tests against the current workspace.", input: { command: "npm test | npm run check" }, risk: "execute-approved" },
+  { name: "validate_proposal", description: "Apply the staged proposal to a disposable workspace copy and run an approved test/check command there. The real workspace is never modified.", input: { command: "npm test | npm run check" }, risk: "execute-approved" },
   { name: "propose_edits", description: "Stage precise text edits against existing files. Every find string must match exactly once unless expectedOccurrences is supplied. This does not write files.", input: { summary: "string", changes: "array of {path, edits: [{find, replace, expectedOccurrences?}]}" }, risk: "proposal" },
   { name: "propose_changes", description: "Submit complete proposed file contents for review. This does not write files.", input: { summary: "string", changes: "array of {path, content}" }, risk: "proposal" }
 ];

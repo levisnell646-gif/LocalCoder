@@ -1,5 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { validateRelativePath } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
@@ -153,6 +154,29 @@ class ToolExecutor {
       if (!["npm test", "npm run check"].includes(args.command)) throw new Error("Only npm test and npm run check are permitted.");
       result = await runFixedCommand(root, args.command);
       if (this.taskState) this.taskState.testResults.push(result);
+    } else if (name === "validate_proposal") {
+      if (!this.commandApproval) throw new Error("Proposal validation requires explicit test-command approval.");
+      if (!this.proposal || !Array.isArray(this.proposal.changes) || !this.proposal.changes.length) throw new Error("There is no staged proposal to validate.");
+      if (!["npm test", "npm run check"].includes(args.command)) throw new Error("Only npm test and npm run check are permitted.");
+      const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-validation-"));
+      try {
+        await fs.cp(root, sandbox, { recursive: true, force: false, filter: source => {
+          const relative = path.relative(root, source).split(path.sep);
+          return !relative.some(part => part === ".git" || part === "node_modules" || IGNORED.has(part));
+        }});
+        for (const change of this.proposal.changes) {
+          const destination = path.resolve(sandbox, validateRelativePath(change.path));
+          const relative = path.relative(sandbox, destination);
+          if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Proposal path escapes validation workspace.");
+          await fs.mkdir(path.dirname(destination), { recursive: true });
+          await fs.writeFile(destination, change.content, { encoding: "utf8", flag: "w" });
+        }
+        const validation = await runFixedCommand(sandbox, args.command);
+        result = { ...validation, isolated: true, realWorkspaceModified: false, proposalFiles: this.proposal.changes.map(change => change.path) };
+        if (this.taskState) this.taskState.testResults.push(result);
+      } finally {
+        await fs.rm(sandbox, { recursive: true, force: true });
+      }
     } else if (name === "propose_edits") {
       if (!args || typeof args.summary !== "string" || !args.summary.trim() || !Array.isArray(args.changes) || !args.changes.length || args.changes.length > 8) {
         throw new Error("An edit proposal needs a summary and between 1 and 8 files.");
