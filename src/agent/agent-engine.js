@@ -137,22 +137,22 @@ class AgentEngine {
       const realParent = await fs.realpath(parent);
       const parentRelative = path.relative(realRoot, realParent);
       if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Proposed file parent escapes the workspace.");
-      let originalHash = null;
+      let originalHash = null;\n      let originalContent = null;
       try {
         const realExisting = await fs.realpath(absolute);
         const existingRelative = path.relative(realRoot, realExisting);
         if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("Existing file symlink escapes the workspace.");
         const stat = await fs.stat(realExisting);
         if (!stat.isFile() || stat.size > MAX_PROPOSED_FILE_BYTES) throw new Error("Existing file is too large to safely replace.");
-        originalHash = crypto.createHash("sha256").update(await fs.readFile(realExisting)).digest("hex");
+        const originalBuffer = await fs.readFile(realExisting);\n        originalHash = crypto.createHash("sha256").update(originalBuffer).digest("hex");\n        originalContent = originalBuffer.toString("utf8");
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
-      snapshots.push({ path: safeRelative, content: change.content, originalHash });
+      snapshots.push({ path: safeRelative, content: change.content, originalHash, originalContent });
     }
     const token = crypto.randomUUID();
     this.pending.set(token, { root: realRoot, snapshots, expiresAt: Date.now() + 15 * 60 * 1000 });
-    return { summary: proposal.summary, plan: proposal.plan, changes: proposal.changes, token, fileCount: proposal.changes.length };
+    return { summary: proposal.summary, plan: proposal.plan, changes: snapshots.map(item => ({ path: item.path, content: item.content, before: item.originalContent })), token, fileCount: proposal.changes.length };
   }
 
   discard(token) { return this.pending.delete(token); }

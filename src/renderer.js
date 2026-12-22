@@ -118,9 +118,24 @@ function renderProposal(proposal) {
     section.className = "proposal-file";
     const heading = document.createElement("strong");
     heading.textContent = change.path;
-    const preview = document.createElement("pre");
-    preview.textContent = change.content;
-    section.append(heading, preview);
+    const compare = document.createElement("div");
+    compare.className = "proposal-compare";
+    const beforePane = document.createElement("div");
+    beforePane.className = "proposal-pane";
+    const beforeLabel = document.createElement("span");
+    beforeLabel.textContent = change.before === null ? "NEW FILE" : "BEFORE";
+    const beforeCode = document.createElement("pre");
+    beforeCode.textContent = change.before === null ? "(File does not exist yet)" : change.before;
+    beforePane.append(beforeLabel, beforeCode);
+    const afterPane = document.createElement("div");
+    afterPane.className = "proposal-pane";
+    const afterLabel = document.createElement("span");
+    afterLabel.textContent = "PROPOSED";
+    const afterCode = document.createElement("pre");
+    afterCode.textContent = change.content;
+    afterPane.append(afterLabel, afterCode);
+    compare.append(beforePane, afterPane);
+    section.append(heading, compare);
     files.append(section);
   }
   $("proposal-panel").scrollIntoView({ block: "nearest", behavior: "smooth" });
