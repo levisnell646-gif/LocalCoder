@@ -57,8 +57,23 @@ class TaskState {
     if (!snapshot || !snapshot.objective || !Array.isArray(snapshot.conversation) || !snapshot.conversation.length) {
       throw new Error("This task has no resumable conversation checkpoint.");
     }
-    if (["completed", "awaiting_approval"].includes(snapshot.status)) {
-      throw new Error("This task is not resumable in its current state.");
+    const resumableStatuses = new Set(["failed", "partially_completed", "investigating", "testing", "recovering", "executing", "cancelled", "planning", "ready"]);
+    if (!resumableStatuses.has(snapshot.status)) throw new Error("This task is not resumable in its current state.");
+    if (typeof snapshot.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(snapshot.id)) throw new Error("Saved task identifier is invalid.");
+    for (const key of ["plan", "observations", "actions", "proposedChanges", "testResults", "errors"]) {
+      if (snapshot[key] !== undefined && !Array.isArray(snapshot[key])) throw new Error("Saved task field is invalid: " + key);
+    }
+    if (snapshot.conversation.length > 500) throw new Error("Saved conversation exceeds the message limit.");
+    let conversationBytes = 0;
+    for (const message of snapshot.conversation) {
+      if (!message || !["user", "assistant", "system"].includes(message.role) || typeof message.content !== "string") {
+        throw new Error("Saved conversation contains an invalid message.");
+      }
+      conversationBytes += Buffer.byteLength(message.content, "utf8");
+      if (conversationBytes > 1_000_000) throw new Error("Saved conversation exceeds the size limit.");
+    }
+    if (!Number.isInteger(snapshot.iteration) || snapshot.iteration < 0 || snapshot.iteration > 10000) {
+      throw new Error("Saved task iteration is invalid.");
     }
     const task = new TaskState(snapshot.objective);
     for (const key of ["id", "status", "plan", "observations", "actions", "proposedChanges", "testResults", "errors", "createdAt", "updatedAt", "iteration", "cancelled", "conversation"]) {

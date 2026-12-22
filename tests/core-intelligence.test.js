@@ -375,3 +375,26 @@ test("relevant test selection follows transitive local imports", () => {
   assert.deepEqual(selected.reasons[0].relatedFiles, ["src/service.js"]);
   assert.equal(selected.reasons[0].method, "resolved-import-graph");
 });
+
+test("task restore rejects malformed or oversized conversation snapshots", () => {
+  const task = new TaskState(objective());
+  task.conversation = [{ role: "user", content: "continue" }];
+  task.transition("investigating");
+  const invalidRole = task.snapshot();
+  invalidRole.conversation[0].role = "tool";
+  assert.throws(() => TaskState.restore(invalidRole), /invalid message/);
+  const oversized = task.snapshot();
+  oversized.conversation = Array.from({ length: 501 }, () => ({ role: "user", content: "x" }));
+  assert.throws(() => TaskState.restore(oversized), /message limit/);
+  const invalidStatus = task.snapshot();
+  invalidStatus.status = "completed";
+  assert.throws(() => TaskState.restore(invalidStatus), /not resumable/);
+});
+
+test("task store rejects snapshots larger than its storage bound", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-store-limit-"));
+  try {
+    const store = new TaskStore(root);
+    await assert.rejects(store.save({ id: "task-large", content: "x".repeat(5 * 1024 * 1024) }), /5 MB/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
