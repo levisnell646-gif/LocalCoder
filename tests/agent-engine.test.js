@@ -28,3 +28,46 @@ test("builds a prompt that includes task and workspace context", () => {
   assert.match(prompt, /src\/parser\.js/);
   assert.match(prompt, /COMPLETE replacement file content/);
 });
+
+test("agent applies an approved proposal only if the original file is unchanged", async () => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { AgentEngine } = require("../src/agent/agent-engine");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-agent-"));
+  try {
+    await fs.writeFile(path.join(root, "target.js"), "before", "utf8");
+    const engine = new AgentEngine();
+    engine.pending.set("approved-token", {
+      root,
+      expiresAt: Date.now() + 60_000,
+      snapshots: [{ path: "target.js", content: "after", originalHash: require("node:crypto").createHash("sha256").update("before").digest("hex") }]
+    });
+    const result = await engine.apply("approved-token");
+    assert.deepEqual(result.applied, ["target.js"]);
+    assert.equal(await fs.readFile(path.join(root, "target.js"), "utf8"), "after");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("agent refuses to apply a proposal when a file changed after review", async () => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { AgentEngine } = require("../src/agent/agent-engine");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-agent-stale-"));
+  try {
+    await fs.writeFile(path.join(root, "target.js"), "user edit", "utf8");
+    const engine = new AgentEngine();
+    engine.pending.set("stale-token", {
+      root,
+      expiresAt: Date.now() + 60_000,
+      snapshots: [{ path: "target.js", content: "model edit", originalHash: require("node:crypto").createHash("sha256").update("old contents").digest("hex") }]
+    });
+    await assert.rejects(engine.apply("stale-token"), /File changed since proposal was generated/);
+    assert.equal(await fs.readFile(path.join(root, "target.js"), "utf8"), "user edit");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

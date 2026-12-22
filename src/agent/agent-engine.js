@@ -2,11 +2,11 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const MAX_CONTEXT_FILES = 24;
-const MAX_FILE_BYTES = 80_000;
+const MAX_CONTEXT_FILES = 16;
+const MAX_FILE_BYTES = 40_000;
 const MAX_PROPOSED_FILES = 8;
 const MAX_PROPOSED_FILE_BYTES = 120_000;
-const MAX_CONTEXT_BYTES = 500_000;
+const MAX_CONTEXT_BYTES = 120_000;
 
 function validateRelativePath(value) {
   if (typeof value !== "string" || !value.trim() || value.includes("\0")) throw new Error("Invalid file path.");
