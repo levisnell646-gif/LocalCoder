@@ -188,3 +188,19 @@ test("successful repair validation supersedes an earlier failed attempt", () => 
   ], []);
   assert.equal(result.testsFailed, false);
 });
+
+
+test("orchestrator emits durable task snapshots during execution", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-events-"));
+  try {
+    await fs.writeFile(path.join(root, "sample.js"), "module.exports = 1;\\n");
+    const events = [];
+    const stateHolder = { testResults: [], recordAction() {}, recordObservation() {}, recordError() {} };
+    const executor = new ToolExecutor({ root, taskState: stateHolder });
+    const model = { async respond() { return { type: "final", summary: "Inspected.", acceptanceEvidence: [{ criterionId: "AC-1", status: "unverified", evidence: "Not checked." }, { criterionId: "AC-2", status: "unverified", evidence: "Not checked." }] }; } };
+    const orchestrator = new AgentOrchestrator({ model, executor });
+    await orchestrator.run(objective(), { onEvent: event => events.push(event) });
+    assert.ok(events.some(event => event.type === "task_started" && event.task?.id));
+    assert.ok(events.some(event => event.type === "iteration" && event.task?.iteration === 1));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

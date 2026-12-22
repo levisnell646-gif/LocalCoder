@@ -24,13 +24,23 @@ class AgentRuntime {
     if (objective.status === "needs_clarification") return { status: "needs_clarification", objective, questions: objective.ambiguities };
     const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
-    const result = await orchestrator.run(objective, options);
+    const callerEvent = options.onEvent;
+    const result = await orchestrator.run(objective, {
+      ...options,
+      onEvent: async event => {
+        if (this.taskStore && event.task) {
+          try { await this.taskStore.save(event.task); }
+          catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
+        }
+        if (typeof callerEvent === "function") await callerEvent(event);
+      }
+    });
     if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (this.taskStore && result.task) {
       try { await this.taskStore.save(result.task); }
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
-    return { ...result, objective };
+    return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
   }
 
   async stageProposal(proposal, plan) {

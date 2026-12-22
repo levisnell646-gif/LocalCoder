@@ -60,10 +60,16 @@ class AgentOrchestrator {
     }) }];
     const recentCalls = new Map();
     let consecutiveErrors = 0;
+    const emit = async event => {
+      try { await onEvent({ ...event, task: task.snapshot() }); }
+      catch (error) { task.recordError(error, "event_listener"); }
+    };
     try {
+      await emit({ type: "task_started" });
       while (task.iteration < this.maxIterations) {
         if (task.cancelled) return { status: "cancelled", task: task.snapshot() };
         task.iteration += 1;
+        await emit({ type: "iteration", iteration: task.iteration });
         let decision;
         try {
           const raw = await this.model.respond({ messages, tools: getToolDefinitions(), task: task.snapshot() });
@@ -86,7 +92,7 @@ class AgentOrchestrator {
             task.recordAction({ type: "blocked_tool", tool: decision.tool, arguments: decision.arguments, success: false });
             continue;
           }
-          onEvent({ type: "tool_start", tool: decision.tool, iteration: task.iteration });
+          await emit({ type: "tool_start", tool: decision.tool, iteration: task.iteration });
           let result;
           try {
             if (decision.tool === "run_tests") task.transition("testing");
@@ -96,11 +102,11 @@ class AgentOrchestrator {
               task.proposedChanges = this.executor.proposal?.changes || [];
               task.transition("awaiting_approval");
             }
-            onEvent({ type: "tool_complete", tool: decision.tool, result });
+            await emit({ type: "tool_complete", tool: decision.tool, result });
           } catch (error) {
             task.recordError(error, "tool:" + decision.tool);
             result = { error: error.message };
-            onEvent({ type: "tool_error", tool: decision.tool, error: error.message });
+            await emit({ type: "tool_error", tool: decision.tool, error: error.message });
             if (task.status === "testing") task.transition("investigating");
           }
           messages.push(
