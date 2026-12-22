@@ -166,7 +166,7 @@ class AgentEngine {
       this.pending.delete(token);
       throw new Error("This proposal expired. Generate a fresh proposal before applying changes.");
     }
-    const workspaceRoot = await fs.realpath(workspaceRoot);
+    const workspaceRoot = await fs.realpath(pending.root);
     const validated = [];
     for (const item of pending.snapshots) {
       const absolute = path.resolve(workspaceRoot, item.path);
