@@ -31,7 +31,7 @@ async function cancelAgent() {
 }
 
 function updateResumeControl(task) {
-  if (!task?.id || !["failed", "partially_completed", "investigating", "testing", "recovering", "executing"].includes(task.status)) return;
+  if (!task?.id || !["failed", "partially_completed", "investigating", "testing", "recovering", "executing", "cancelled"].includes(task.status)) return;
   resumableTaskId = task.id;
   $("resume-agent").hidden = false;
   $("resume-agent").title = "Resume task " + task.id;

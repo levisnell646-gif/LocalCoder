@@ -220,3 +220,37 @@ test("task snapshots preserve conversation and can resume interrupted work", () 
   completed.status = "completed";
   assert.throws(() => TaskState.restore(completed), /not resumable/);
 });
+
+
+test("orchestrator cancellation aborts an in-flight model request cleanly", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-cancel-"));
+  try {
+    const executor = new ToolExecutor({ root });
+    const controller = new AbortController();
+    const model = {
+      async respond({ signal }) {
+        return new Promise((resolve, reject) => {
+          if (signal.aborted) return reject(new Error("aborted"));
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+      }
+    };
+    const orchestrator = new AgentOrchestrator({ model, executor });
+    const result = await orchestrator.run(objective(), {
+      signal: controller.signal,
+      onEvent: event => { if (event.type === "task_started") controller.abort(); }
+    });
+    assert.equal(result.status, "cancelled");
+    assert.equal(result.task.status, "cancelled");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("a user-cancelled task can be explicitly restored for later resumption", () => {
+  const task = new TaskState(objective());
+  task.conversation = [{ role: "user", content: "resume me" }];
+  task.cancel();
+  const restored = TaskState.restore(task.snapshot());
+  assert.equal(restored.status, "investigating");
+  assert.equal(restored.cancelled, false);
+  assert.equal(restored.id, task.id);
+});

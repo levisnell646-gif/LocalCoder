@@ -57,13 +57,16 @@ class TaskState {
     if (!snapshot || !snapshot.objective || !Array.isArray(snapshot.conversation) || !snapshot.conversation.length) {
       throw new Error("This task has no resumable conversation checkpoint.");
     }
-    if (["completed", "cancelled", "awaiting_approval"].includes(snapshot.status)) {
+    if (["completed", "awaiting_approval"].includes(snapshot.status)) {
       throw new Error("This task is not resumable in its current state.");
     }
     const task = new TaskState(snapshot.objective);
     for (const key of ["id", "status", "plan", "observations", "actions", "proposedChanges", "testResults", "errors", "createdAt", "updatedAt", "iteration", "cancelled", "conversation"]) {
       if (snapshot[key] !== undefined) task[key] = structuredClone(snapshot[key]);
     }
+    // A cancelled task can be explicitly resumed by the user; cancellation only
+    // applies to the previous run, not to the restored task.
+    task.cancelled = false;
     task.transition("investigating");
     return task;
   }
