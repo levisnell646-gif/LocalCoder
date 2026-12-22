@@ -165,7 +165,11 @@ class ToolExecutor {
           try { if (fsSync.lstatSync(source).isSymbolicLink()) return false; }
           catch { return false; }
           const relative = path.relative(root, source).split(path.sep);
-          return !relative.some(part => part === ".git" || part === "node_modules" || IGNORED.has(part));
+          return !relative.some(part =>
+            part === ".git" || part === "node_modules" || IGNORED.has(part) ||
+            part === ".env" || (part.startsWith(".env.") && !part.endsWith(".example")) ||
+            /secret|credential/i.test(part) || /\\.(pem|key|p12|pfx)$/i.test(part)
+          );
         }});
         for (const change of this.proposal.changes) {
           const destination = path.resolve(sandbox, validateRelativePath(change.path));
@@ -175,7 +179,7 @@ class ToolExecutor {
           await fs.writeFile(destination, change.content, { encoding: "utf8", flag: "w" });
         }
         const validation = await runFixedCommand(sandbox, args.command);
-        result = { ...validation, isolated: true, realWorkspaceModified: false, proposalFiles: this.proposal.changes.map(change => change.path) };
+        result = { ...validation, workspaceCopy: true, osSandboxed: false, realWorkspaceModified: false, warning: "The command runs with the current user's operating-system permissions and may access network resources or files outside this copy. Review project test scripts before approving execution.", proposalFiles: this.proposal.changes.map(change => change.path) };
         if (this.taskState) this.taskState.testResults.push(result);
       } finally {
         await fs.rm(sandbox, { recursive: true, force: true });

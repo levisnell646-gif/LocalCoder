@@ -173,7 +173,9 @@ test("proposal validation runs only in a disposable copy", async () => {
     const executor = new ToolExecutor({ root, commandApproval: true });
     await executor.execute("propose_changes", { summary: "Add a test file", changes: [{ path: "new.txt", content: "staged" }] });
     const result = await executor.execute("validate_proposal", { command: "npm test" });
-    assert.equal(result.isolated, true);
+    assert.equal(result.workspaceCopy, true);
+    assert.equal(result.osSandboxed, false);
+    assert.match(result.warning, /current user's operating-system permissions/);
     assert.equal(result.realWorkspaceModified, false);
     await assert.rejects(fs.access(path.join(root, "new.txt")));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
