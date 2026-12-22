@@ -1,15 +1,13 @@
 name: LocalCoder real-model benchmark
 
-on:
-  push:
-    branches:
-      - "benchmark/**"
+on: push
 
 permissions:
   contents: read
 
 jobs:
   task-1:
+    if: startsWith(github.ref, 'refs/heads/benchmark/')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -35,9 +33,6 @@ jobs:
 
       - name: Download a small coding model
         run: ollama pull qwen2.5-coder:1.5b
-
-      - name: Install project dependencies
-        run: npm install --ignore-scripts
 
       - name: Run real LocalCoder agent benchmark
         env:
