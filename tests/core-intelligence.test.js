@@ -367,8 +367,8 @@ test("relevant test selection prefers resolved imports and falls back to full di
 test("relevant test selection follows transitive local imports", () => {
   const files = [
     { path: "src/service.js", content: "module.exports = 1;" },
-    { path: "src/main.js", content: 'require("./service");' },
-    { path: "tests/main.test.js", content: 'require("../src/main");' }
+    { path: "src/main.js", content: 'const service = require("./service");' },
+    { path: "tests/main.test.js", content: 'const main = require("../src/main");' }
   ];
   const selected = selectRelevantTests(files, ["src/service.js"]);
   assert.deepEqual(selected.files, ["tests/main.test.js"]);
