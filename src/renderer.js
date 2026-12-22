@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let pendingProposalToken = null;
+let pendingProposalToken = null;\nlet lastTestOutput = "";
 
 async function refreshRuntime() {
   $("runtime-label").textContent = "Checking Ollama…";
@@ -54,7 +54,7 @@ function addMessage(text, kind) {
   } else node.textContent = text;
   $("messages").append(node); node.scrollIntoView({ block: "end", behavior: "smooth" });
 }
-function renderProposal(proposal) {
+async function requestProposal(message) {\n  const model = $("model-select").value;\n  if (!model) { addMessage("No local model is available. Install one with Ollama, then check the connection again.", "assistant"); return; }\n  if (pendingProposalToken) await discardProposal();\n  addMessage(message, "user");\n  $("send-button").disabled = true;\n  try {\n    const proposal = await window.localcoder.propose({ model, request: message });\n    if (!proposal.changes.length) addMessage(proposal.summary, "assistant");\n    else { addMessage("I prepared a proposal. Review every file below before approving it.", "assistant"); renderProposal(proposal); }\n  } catch (error) { addMessage("Agent error: " + error.message, "assistant"); }\n  finally { $("send-button").disabled = false; }\n}\nasync function runTests() {\n  $("run-tests").disabled = true; $("terminal-panel").hidden = false; $("terminal-status").textContent = "Running project checks…";\n  $("terminal-output").textContent = "Running npm test, then npm run check…"; $("fix-failure").hidden = true;\n  try {\n    const results = [];\n    for (const command of ["npm test", "npm run check"]) {\n      const result = await window.localcoder.runCommand(command);\n      results.push("$ " + command + "\\n" + result.output + "\\nExit code: " + result.code);\n      if (result.code !== 0) break;\n    }\n    lastTestOutput = results.join("\\n\\n");\n    $("terminal-output").textContent = lastTestOutput;\n    const passed = results.every(block => block.includes("Exit code: 0"));\n    $("terminal-status").textContent = passed ? "Checks passed" : "Checks failed";\n    $("fix-failure").hidden = passed;\n  } catch (error) {\n    lastTestOutput = error.message; $("terminal-output").textContent = lastTestOutput;\n    $("terminal-status").textContent = "Could not run checks"; $("fix-failure").hidden = false;\n  } finally { $("run-tests").disabled = false; }\n}\nfunction renderProposal(proposal) {
   pendingProposalToken = proposal.token;
   $("proposal-panel").hidden = false;
   $("proposal-summary").textContent = proposal.summary;
@@ -91,16 +91,14 @@ $("approve-proposal").addEventListener("click", async () => {
 });
 $("chat-form").addEventListener("submit", async event => {
   event.preventDefault();
-  const message = $("prompt").value.trim(); const model = $("model-select").value;
+  const message = $("prompt").value.trim();
   if (!message) return;
-  if (!model) { addMessage("No local model is available. Install one with Ollama, then check the connection again.", "assistant"); return; }
-  if (pendingProposalToken) await discardProposal();
-  $("prompt").value = ""; addMessage(message, "user"); $("send-button").disabled = true;
-  try {
-    const proposal = await window.localcoder.propose({ model, request: message });
-    if (!proposal.changes.length) addMessage(proposal.summary, "assistant");
-    else { addMessage("I prepared a proposal. Review every file below before approving it.", "assistant"); renderProposal(proposal); }
-  } catch (error) { addMessage("Agent error: " + error.message, "assistant"); }
-  finally { $("send-button").disabled = false; }
+  $("prompt").value = "";
+  await requestProposal(message);
+});
+$("run-tests").addEventListener("click", runTests);
+$("fix-failure").addEventListener("click", async () => {
+  const task = "The project's test or check command failed. Diagnose the output and propose a minimal fix. Do not claim tests pass unless verified.\n\n" + lastTestOutput.slice(-16000);
+  await requestProposal(task);
 });
 refreshRuntime();

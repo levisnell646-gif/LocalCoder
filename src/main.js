@@ -86,11 +86,11 @@ ipcMain.handle("terminal:run", async (_event, command) => {
   if (typeof command !== "string" || !SAFE_COMMANDS.has(command)) throw new Error("This command is not in the initial approved command list.");
   return new Promise((resolve, reject) => {
     const parts = command.split(" ");
-    const child = spawn(parts[0], parts.slice(1), { cwd: insideWorkspace("."), shell: false, windowsHide: true });
+    const child = spawn(parts[0], parts.slice(1), { cwd: insideWorkspace("."), shell: process.platform === "win32" && parts[0] === "npm", windowsHide: true });
     let output = "";
     const collect = chunk => { output += chunk.toString(); if (output.length > 200000) child.kill(); };
     child.stdout.on("data", collect); child.stderr.on("data", collect);
-    child.on("error", reject); child.on("close", code => resolve({ code, output }));
+    child.on("error", error => { clearTimeout(timeout); reject(error); });\n    child.on("close", code => { clearTimeout(timeout); resolve({ code, output }); });
   });
 });
 
