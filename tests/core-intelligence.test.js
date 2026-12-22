@@ -296,3 +296,40 @@ test("find_references returns bounded textual matches with source locations", as
     assert.deepEqual(result.matches.map(item => item.line), [1, 2, 1]);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+
+test("runtime resumes a saved task conversation and keeps its workspace binding", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-resume-root-"));
+  const storage = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-resume-store-"));
+  try {
+    const task = new TaskState(objective());
+    task.conversation = [{ role: "user", content: "Continue the saved investigation." }];
+    task.transition("investigating");
+    const store = new TaskStore(storage);
+    await store.save({ ...task.snapshot(), workspaceRoot: path.resolve(root) });
+    const modelAdapter = {
+      async respond({ messages }) {
+        assert.deepEqual(messages, task.conversation);
+        return {
+          type: "final",
+          summary: "The saved investigation was resumed.",
+          acceptanceEvidence: task.objective.acceptanceCriteria.map(item => ({
+            criterionId: item.id, status: "unverified", evidence: "Not verified in this run."
+          }))
+        };
+      }
+    };
+    const runtime = new (require("../src/agent/agent-runtime").AgentRuntime)({
+      root, taskDirectory: storage, modelAdapter
+    });
+    const result = await runtime.resume(task.id);
+    assert.equal(result.status, "partially_completed");
+    assert.equal(result.task.id, task.id);
+    const saved = await store.load(task.id);
+    assert.equal(saved.workspaceRoot, path.resolve(root));
+    assert.equal(saved.status, "partially_completed");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(storage, { recursive: true, force: true });
+  }
+});
