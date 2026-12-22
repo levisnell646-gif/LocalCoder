@@ -65,6 +65,7 @@ class AgentOrchestrator {
     }
     const recentCalls = new Map();
     let consecutiveErrors = 0;
+    let previousIncompleteFinal = null;
     const emit = async event => {
       try { await onEvent({ ...event, task: task.snapshot() }); }
       catch (error) { task.recordError(error, "event_listener"); }
@@ -131,6 +132,18 @@ class AgentOrchestrator {
         const proposal = this.executor.proposal;
         const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations);
         if (!verification.complete) {
+          const incompleteSignature = JSON.stringify(decision);
+          if (incompleteSignature === previousIncompleteFinal) {
+            task.transition("partially_completed");
+            task.recordObservation({ type: "verification_stalled", summary: decision.summary, verification });
+            await emit({ type: "checkpoint" });
+            return {
+              status: "partially_completed",
+              summary: "The model repeated an incomplete final response without adding evidence or making progress.",
+              evidence, verification, proposal, task: task.snapshot()
+            };
+          }
+          previousIncompleteFinal = incompleteSignature;
           task.recordObservation({ type: "verification_feedback", summary: decision.summary, evidence, verification });
           messages.push(
             { role: "assistant", content: JSON.stringify(decision) },

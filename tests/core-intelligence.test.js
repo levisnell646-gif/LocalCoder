@@ -355,9 +355,10 @@ test("runtime resumes a saved task conversation and keeps its workspace binding"
     task.transition("investigating");
     const store = new TaskStore(storage);
     await store.save({ ...task.snapshot(), workspaceRoot: path.resolve(root) });
+    let modelCalls = 0;
     const modelAdapter = {
       async respond({ messages }) {
-        assert.deepEqual(messages, task.conversation);
+        if (modelCalls++ === 0) assert.deepEqual(messages, task.conversation);
         return {
           type: "final",
           summary: "The saved investigation was resumed.",
@@ -371,6 +372,7 @@ test("runtime resumes a saved task conversation and keeps its workspace binding"
       root, taskDirectory: storage, modelAdapter
     });
     const result = await runtime.resume(task.id);
+    assert.equal(modelCalls, 2);
     assert.equal(result.status, "partially_completed");
     assert.equal(result.task.id, task.id);
     const saved = await store.load(task.id);
