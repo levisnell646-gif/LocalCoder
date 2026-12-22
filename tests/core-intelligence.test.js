@@ -83,7 +83,8 @@ test("orchestrator completes a tool loop and returns an approval-gated proposal"
     const model = { async respond() { return decisions.shift(); } };
     const orchestrator = new AgentOrchestrator({ model, executor });
     const result = await orchestrator.run(objective());
-    assert.equal(result.status, "partially_completed");
+    assert.equal(result.status, "awaiting_approval");
+    assert.equal(result.verification.complete, true);
     assert.equal(result.proposal.changes[0].path, "greeting.js");
     assert.equal(await fs.readFile(path.join(root, "index.js"), "utf8"), "module.exports = 1;\n");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
