@@ -2,6 +2,8 @@ const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
+const { AgentEngine } = require("./agent/agent-engine");
+const agentEngine = new AgentEngine();
 let mainWindow;
 let workspaceRoot = null;
 
@@ -68,6 +70,16 @@ ipcMain.handle("ollama:chat", async (_event, payload) => {
   const data = await response.json();
   return data.message?.content || "";
 });
+
+ipcMain.handle("agent:propose", async (_event, payload) => {
+  if (!workspaceRoot) throw new Error("Choose a workspace first.");
+  return agentEngine.propose({ root: workspaceRoot, model: payload?.model, request: payload?.request });
+});
+ipcMain.handle("agent:apply", async (_event, token) => {
+  const result = await agentEngine.apply(token);
+  return result;
+});
+ipcMain.handle("agent:discard", async (_event, token) => agentEngine.discard(token));
 
 const SAFE_COMMANDS = new Set(["npm test", "npm run check", "git status --short", "git diff --check", "git diff --stat"]);
 ipcMain.handle("terminal:run", async (_event, command) => {

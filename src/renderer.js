@@ -1,4 +1,6 @@
 const $ = id => document.getElementById(id);
+let pendingProposalToken = null;
+
 async function refreshRuntime() {
   $("runtime-label").textContent = "Checking Ollama…";
   const status = await window.localcoder.ollamaStatus();
@@ -52,15 +54,53 @@ function addMessage(text, kind) {
   } else node.textContent = text;
   $("messages").append(node); node.scrollIntoView({ block: "end", behavior: "smooth" });
 }
+function renderProposal(proposal) {
+  pendingProposalToken = proposal.token;
+  $("proposal-panel").hidden = false;
+  $("proposal-summary").textContent = proposal.summary;
+  $("proposal-count").textContent = proposal.fileCount + " file(s)";
+  const plan = $("proposal-plan"); plan.replaceChildren();
+  for (const step of proposal.plan) { const item = document.createElement("li"); item.textContent = step; plan.append(item); }
+  const files = $("proposal-files"); files.replaceChildren();
+  for (const change of proposal.changes) {
+    const section = document.createElement("section"); section.className = "proposal-file";
+    const heading = document.createElement("strong"); heading.textContent = change.path;
+    const preview = document.createElement("pre"); preview.textContent = change.content;
+    section.append(heading, preview); files.append(section);
+  }
+  $("proposal-panel").scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+async function discardProposal() {
+  if (pendingProposalToken) await window.localcoder.discardProposal(pendingProposalToken);
+  pendingProposalToken = null; $("proposal-panel").hidden = true;
+}
 $("choose-workspace").addEventListener("click", openWorkspace); $("welcome-open").addEventListener("click", openWorkspace);
 $("refresh-runtime").addEventListener("click", refreshRuntime);
 $("close-file").addEventListener("click", () => { $("file-view").hidden = true; $("chat-panel").hidden = false; });
+$("reject-proposal").addEventListener("click", discardProposal);
+$("approve-proposal").addEventListener("click", async () => {
+  if (!pendingProposalToken) return;
+  $("approve-proposal").disabled = true;
+  try {
+    const result = await window.localcoder.applyProposal(pendingProposalToken);
+    pendingProposalToken = null; $("proposal-panel").hidden = true;
+    addMessage("Applied " + result.applied.length + " file change(s): " + result.applied.join(", "), "assistant");
+    await renderTree(".");
+  } catch (error) { addMessage("Could not apply proposal: " + error.message, "assistant"); }
+  finally { $("approve-proposal").disabled = false; }
+});
 $("chat-form").addEventListener("submit", async event => {
-  event.preventDefault(); const message = $("prompt").value.trim(); const model = $("model-select").value;
-  if (!message) return; if (!model) { addMessage("No local model is available. Install one with Ollama, then check the connection again.", "assistant"); return; }
+  event.preventDefault();
+  const message = $("prompt").value.trim(); const model = $("model-select").value;
+  if (!message) return;
+  if (!model) { addMessage("No local model is available. Install one with Ollama, then check the connection again.", "assistant"); return; }
+  if (pendingProposalToken) await discardProposal();
   $("prompt").value = ""; addMessage(message, "user"); $("send-button").disabled = true;
-  try { const answer = await window.localcoder.chat({ model, message }); addMessage(answer || "(The model returned an empty response.)", "assistant"); }
-  catch (error) { addMessage("Local model error: " + error.message, "assistant"); }
+  try {
+    const proposal = await window.localcoder.propose({ model, request: message });
+    if (!proposal.changes.length) addMessage(proposal.summary, "assistant");
+    else { addMessage("I prepared a proposal. Review every file below before approving it.", "assistant"); renderProposal(proposal); }
+  } catch (error) { addMessage("Agent error: " + error.message, "assistant"); }
   finally { $("send-button").disabled = false; }
 });
 refreshRuntime();

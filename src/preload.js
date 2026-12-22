@@ -5,5 +5,8 @@ contextBridge.exposeInMainWorld("localcoder", {
   readFile: path => ipcRenderer.invoke("workspace:read", path),
   ollamaStatus: () => ipcRenderer.invoke("ollama:status"),
   chat: payload => ipcRenderer.invoke("ollama:chat", payload),
+  propose: payload => ipcRenderer.invoke("agent:propose", payload),
+  applyProposal: token => ipcRenderer.invoke("agent:apply", token),
+  discardProposal: token => ipcRenderer.invoke("agent:discard", token),
   runCommand: command => ipcRenderer.invoke("terminal:run", command)
 });

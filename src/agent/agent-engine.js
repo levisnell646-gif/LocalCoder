@@ -9,7 +9,7 @@ const MAX_PROPOSED_FILE_BYTES = 120_000;
 const MAX_CONTEXT_BYTES = 500_000;
 
 function validateRelativePath(value) {
-  if (typeof value !== "string" || !value.trim() || value.includes("\\0")) throw new Error("Invalid file path.");
+  if (typeof value !== "string" || !value.trim() || value.includes("\0")) throw new Error("Invalid file path.");
   if (path.isAbsolute(value) || /^[a-zA-Z]:/.test(value)) throw new Error("Absolute paths are not allowed.");
   const normalized = value.replace(/\\/g, "/");
   const parts = normalized.split("/");
@@ -154,6 +154,8 @@ class AgentEngine {
     this.pending.set(token, { root: realRoot, snapshots, expiresAt: Date.now() + 15 * 60 * 1000 });
     return { summary: proposal.summary, plan: proposal.plan, changes: proposal.changes, token, fileCount: proposal.changes.length };
   }
+
+  discard(token) { return this.pending.delete(token); }
 
   async apply(token) {
     const pending = this.pending.get(token);
