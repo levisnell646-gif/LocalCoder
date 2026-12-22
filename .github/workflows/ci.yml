@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, localcoder-foundation]
+    branches: [main, localcoder-foundation, 'benchmark/**']
   pull_request:
     branches: [main]
 
