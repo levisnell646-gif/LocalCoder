@@ -105,7 +105,10 @@ function selectRelevantTests(files, changedPaths) {
   if (!Array.isArray(changedPaths) || !changedPaths.length || changedPaths.some(item => typeof item !== "string")) {
     throw new Error("At least one changed relative file path is required.");
   }
-  const normalizedChanges = new Set(changedPaths.map(item => item.split(String.fromCharCode(92)).join("/").(item.startsWith("./") ? item.slice(2) : item)));
+  const normalizedChanges = new Set(changedPaths.map(item => {
+    const normalized = item.split(String.fromCharCode(92)).join("/");
+    return normalized.startsWith("./") ? normalized.slice(2) : normalized;
+  }));
   const graph = buildDependencyGraph(files);
   const selected = [];
   const reasons = [];
