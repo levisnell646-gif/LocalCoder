@@ -127,3 +127,15 @@ test("project index recognizes common test file layouts", () => {
   assert.equal(isTestFile("src/test_auth.py"), true);
   assert.equal(isTestFile("src/auth.js"), false);
 });
+
+test("acceptance evidence must quote an observed tool result", () => {
+  const task = objective();
+  const observations = [{ type: "tool_result", result: { content: "export function greet() { return 'hello'; }" } }];
+  const result = verifyAcceptanceEvidence(task, [
+    { criterionId: "AC-1", status: "passed", evidence: "export function greet()" },
+    { criterionId: "AC-2", status: "passed", evidence: "Tests all pass" }
+  ], [], observations);
+  assert.equal(result.criteria[0].status, "passed");
+  assert.equal(result.criteria[1].status, "unverified");
+  assert.equal(result.complete, false);
+});

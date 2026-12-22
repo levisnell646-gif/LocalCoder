@@ -8,7 +8,8 @@ A local-first desktop coding agent built around locally hosted language models.
 - Bounded workspace context collection with task-relevance ranking.
 - Objective engine that preserves the exact original request and establishes requirements, constraints, exclusions, ambiguities and verifiable acceptance criteria.
 - Project tools for listing, searching and reading files, reading common project manifests, inspecting Git status/diff statistics, running explicitly approved test commands, and staging changes for review.
-- Multi-step model/tool orchestration with structured protocol validation, iteration limits, repeated-call blocking, cancellation state, action history and explicit task states.
+- Multi-step model/tool orchestration exposed through the desktop UI, with structured protocol validation, iteration limits, repeated-call blocking, cancellation state, action history and explicit task states.
+- Lightweight language-aware symbol, import and test-file indexing for JavaScript, Python, Rust, Go, Java and C#.
 - Approval-gated file proposals; the tool framework never writes proposed files directly.
 - Acceptance-evidence verification that treats missing evidence as unverified.
 - Local task snapshot persistence under the Electron user-data directory.
@@ -42,11 +43,11 @@ npm run check
 
 The main-process API exposes `localcoder.runAgent({ model, request, allowTests })` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets `allowTests: true`; only `npm test` and `npm run check` are permitted by the executor. Proposed changes are not written by the tool loop.
 
-The earlier one-shot proposal workflow remains available. The multi-step runtime is a new backend capability; the existing screen has not yet been redesigned into a full task timeline or approval UI for runtime-generated proposals.
+The earlier one-shot proposal workflow remains available. The multi-step runtime is available through the Run multi-step agent button. Runtime-generated proposals enter the same before/after review panel and approval-gated write path.
 
 ## Important limitations
 
-This is a substantial core foundation, not a claim of production-grade autonomous coding. Symbol-aware language parsing, full dependency graphs, targeted patch application, robust transactional rollback, resumable mid-task execution, automatic test selection, autonomous correction loops after test failures, and broad end-to-end benchmarks remain incomplete. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the user's actual machine and model.
+This is a substantial core foundation, not a claim of production-grade autonomous coding. Full parser-based symbol resolution, dependency graphs, targeted patch application, robust transactional rollback, resumable mid-task execution, automatic test selection, autonomous correction loops after test failures, streaming progress/cancellation controls, and broad end-to-end benchmarks remain incomplete. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the user's actual machine and model.
 
 ## Privacy and safety
 

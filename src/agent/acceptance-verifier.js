@@ -1,7 +1,7 @@
 const { verifyAcceptanceEvidence } = require("./orchestrator");
 
-function verifyTask(objective, evidence, testResults, changedPaths = []) {
-  const result = verifyAcceptanceEvidence(objective, evidence, testResults);
+function verifyTask(objective, evidence, testResults, changedPaths = [], observations = []) {
+  const result = verifyAcceptanceEvidence(objective, evidence, testResults, observations);
   const changed = new Set(changedPaths);
   const criterionResults = result.criteria.map(item => ({
     ...item,

@@ -111,7 +111,7 @@ class AgentOrchestrator {
         }
         const evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
         const proposal = this.executor.proposal;
-        const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults);
+        const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations);
         const status = verification.complete ? (proposal ? "awaiting_approval" : "completed") : "partially_completed";
         task.transition(status);
         task.recordObservation({ type: "final_summary", summary: decision.summary, evidence, verification });
@@ -141,12 +141,16 @@ function validateAcceptanceEvidence(evidence, objective) {
   });
 }
 
-function verifyAcceptanceEvidence(objective, evidence, testResults = []) {
+function verifyAcceptanceEvidence(objective, evidence, testResults = [], observations = []) {
   const byId = new Map(evidence.map(item => [item.criterionId, item]));
+  const observedCorpus = JSON.stringify({ observations, testResults });
   const criteria = objective.acceptanceCriteria.map(criterion => {
     const item = byId.get(criterion.id);
-    const status = item?.status || "unverified";
-    return { id: criterion.id, description: criterion.description, status, evidence: item?.evidence || "No evidence supplied." };
+    const claimedStatus = item?.status || "unverified";
+    const citedEvidence = typeof item?.evidence === "string" ? item.evidence.trim() : "";
+    const evidenceObserved = Boolean(citedEvidence) && observedCorpus.includes(citedEvidence);
+    const status = claimedStatus === "passed" && !evidenceObserved ? "unverified" : claimedStatus;
+    return { id: criterion.id, description: criterion.description, status, evidence: citedEvidence || "No evidence supplied.", evidenceObserved };
   });
   const testsFailed = testResults.some(result => result.passed === false);
   const allPassed = criteria.every(item => item.status === "passed") && !testsFailed;
