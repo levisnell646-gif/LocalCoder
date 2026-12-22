@@ -62,7 +62,7 @@ class AgentRuntime {
     const snapshot = await this.taskStore.load(taskId);
     const objective = snapshot.objective;
     if (!objective || typeof objective.originalRequest !== "string") throw new Error("Saved task objective is invalid.");
-    const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests });
+    const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests, signal: controller.signal });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
     const callerEvent = options.onEvent;
     const result = await orchestrator.run(objective, {
