@@ -10,6 +10,7 @@ function showAgentProgress(progress) {
   const label = progress.tool ? "Working with " + progress.tool :
     progress.type === "iteration" ? "Thinking · step " + progress.iteration :
     progress.type === "task_started" ? "Starting task…" :
+    progress.type === "objective_analysis" ? "Analyzing your request…" :
     progress.type === "checkpoint" ? "Checkpoint saved" : progress.status || "Working…";
   $("agent-progress").textContent = label;
   $("agent-progress").hidden = false;
@@ -31,7 +32,8 @@ async function cancelAgent() {
 }
 
 function updateResumeControl(task) {
-  if (!task?.id || !["failed", "partially_completed", "investigating", "testing", "recovering", "executing", "cancelled"].includes(task.status)) return;
+  if (!task?.id || !Array.isArray(task.conversation) || !task.conversation.length ||
+      !["failed", "partially_completed", "investigating", "testing", "recovering", "executing", "cancelled"].includes(task.status)) return;
   resumableTaskId = task.id;
   $("resume-agent").hidden = false;
   $("resume-agent").title = "Resume task " + task.id;

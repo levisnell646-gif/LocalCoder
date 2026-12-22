@@ -30,11 +30,23 @@ class AgentRuntime {
     const controller = new AbortController();
     this.activeController = controller;
     const draft = createObjectiveDraft(request);
-    const objective = await this.model.analyzeObjective(draft, { signal: controller.signal });
-    if (objective.status === "needs_clarification") return { status: "needs_clarification", objective, questions: objective.ambiguities };
+    const callerEvent = options.onEvent;
+    this.activeTaskId = draft.id;
+    if (typeof callerEvent === "function") await callerEvent({ type: "objective_analysis", task: { id: draft.id, status: "needs_analysis" } });
+    let objective;
+    try {
+      objective = await this.model.analyzeObjective(draft, { signal: controller.signal });
+    } catch (error) {
+      if (controller.signal.aborted) return { status: "cancelled", task: { id: draft.id, status: "cancelled", objective: draft, conversation: [] } };
+      throw error;
+    }
+    if (objective.status === "needs_clarification") {
+      this.activeController = null;
+      this.activeTaskId = null;
+      return { status: "needs_clarification", objective, questions: objective.ambiguities };
+    }
     const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests, signal: controller.signal });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
-    const callerEvent = options.onEvent;
     const result = await orchestrator.run(objective, {
       ...options,
       signal: controller.signal,
