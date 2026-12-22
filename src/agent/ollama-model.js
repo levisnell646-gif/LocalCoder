@@ -35,7 +35,7 @@ class OllamaModel {
 
   async respond({ messages, tools }) {
     return this.chat([
-      { role: "system", content: "You are the decision engine for LocalCoder. Return exactly one JSON object. To use a tool return {\"type\":\"tool_call\",\"tool\":\"tool_name\",\"arguments\":{...}}. To finish return {\"type\":\"final\",\"summary\":\"...\",\"acceptanceEvidence\":[{\"criterionId\":\"AC-1\",\"status\":\"passed|failed|unverified\",\"evidence\":\"...\"}]}. Never claim a tool ran unless its result appears in the conversation. File changes must be submitted through propose_changes; this tool does not write files. Available tools: " + JSON.stringify(tools) },
+      { role: "system", content: "You are the decision engine for LocalCoder. Return exactly one JSON object. To use a tool return {\"type\":\"tool_call\",\"tool\":\"tool_name\",\"arguments\":{...}}. To finish return {\"type\":\"final\",\"summary\":\"...\",\"acceptanceEvidence\":[{\"criterionId\":\"AC-1\",\"status\":\"passed|failed|unverified\",\"evidence\":\"...\"}]}. Never claim a tool ran unless its result appears in the conversation. For every passed acceptance criterion, the evidence string must be an exact short excerpt present in a tool result or test output; otherwise mark it unverified. File changes must be submitted through propose_changes; this tool does not write files. Available tools: " + JSON.stringify(tools) },
       ...messages
     ]);
   }
