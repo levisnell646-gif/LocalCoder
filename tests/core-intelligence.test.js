@@ -433,3 +433,23 @@ test("runtime can cancel while the objective is still being analyzed", async () 
     assert.deepEqual(result.task.conversation, []);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+test("runtime refuses to resume a task from a different workspace", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-workspace-bound-"));
+  const foreign = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-workspace-foreign-"));
+  const storage = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-workspace-store-"));
+  try {
+    const task = new TaskState(objective());
+    task.conversation = [{ role: "user", content: "foreign workspace task" }];
+    task.transition("investigating");
+    const store = new TaskStore(storage);
+    await store.save({ ...task.snapshot(), workspaceRoot: path.resolve(foreign) });
+    const { AgentRuntime } = require("../src/agent/agent-runtime");
+    const runtime = new AgentRuntime({ root, taskDirectory: storage, modelAdapter: {} });
+    await assert.rejects(runtime.resume(task.id), /different or unverified workspace/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(foreign, { recursive: true, force: true });
+    await fs.rm(storage, { recursive: true, force: true });
+  }
+});
