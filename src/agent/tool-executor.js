@@ -49,13 +49,19 @@ async function walkFiles(root, start = ".") {
 }
 
 function runFixedCommand(root, command, timeoutMs = 120000, signal) {
-  const allowed = new Map([["npm test", ["npm", ["test"]]], ["npm run check", ["npm", ["run", "check"]]], ["git status --short", ["git", ["status", "--short"]]], ["git diff --check", ["git", ["diff", "--check"]]], ["git diff --stat", ["git", ["diff", "--stat"]]]]);
+  const allowed = new Map([
+    ["npm test", ["npm", ["test"], true]], ["npm run check", ["npm", ["run", "check"], true]],
+    ["python -m pytest", ["python", ["-m", "pytest"]]], ["python3 -m pytest", ["python3", ["-m", "pytest"]]],
+    ["pytest", ["pytest", []]], ["cargo test", ["cargo", ["test"]]], ["go test ./...", ["go", ["test", "./..."]]],
+    ["mvn test", ["mvn", ["test"], true]], ["dotnet test", ["dotnet", ["test"]]],
+    ["git status --short", ["git", ["status", "--short"]]], ["git diff --check", ["git", ["diff", "--check"]]], ["git diff --stat", ["git", ["diff", "--stat"]]]
+  ]);
   if (!allowed.has(command)) throw new Error("Command is not on the fixed safe-command allowlist.");
-  const [program, args] = allowed.get(command);
+  const [program, args, windowsShell = false] = allowed.get(command);
   if (signal?.aborted) return Promise.reject(new Error("Command cancelled."));
   return new Promise((resolve, reject) => {
-    const executable = process.platform === "win32" && program === "npm" ? "npm.cmd" : program;
-    const child = spawn(executable, args, { cwd: root, windowsHide: true, shell: process.platform === "win32" && program === "npm" });
+    const executable = process.platform === "win32" && windowsShell ? program + ".cmd" : program;
+    const child = spawn(executable, args, { cwd: root, windowsHide: true, shell: process.platform === "win32" && windowsShell });
     let output = "";
     const timer = setTimeout(() => child.kill(), timeoutMs);
     const abort = () => child.kill();
@@ -186,13 +192,13 @@ class ToolExecutor {
       result = await runFixedCommand(root, name === "git_status" ? "git status --short" : "git diff --stat");
     } else if (name === "run_tests") {
       if (!this.commandApproval) throw new Error("Test execution requires explicit command approval.");
-      if (!["npm test", "npm run check"].includes(args.command)) throw new Error("Only npm test and npm run check are permitted.");
+      if (!["npm test", "npm run check", "python -m pytest", "python3 -m pytest", "pytest", "cargo test", "go test ./...", "mvn test", "dotnet test"].includes(args.command)) throw new Error("Test command is not on the fixed allowlist.");
       result = await runFixedCommand(root, args.command, 120000, this.signal);
       if (this.taskState) this.taskState.testResults.push(result);
     } else if (name === "validate_proposal") {
       if (!this.commandApproval) throw new Error("Proposal validation requires explicit test-command approval.");
       if (!this.proposal || !Array.isArray(this.proposal.changes) || !this.proposal.changes.length) throw new Error("There is no staged proposal to validate.");
-      if (!["npm test", "npm run check"].includes(args.command)) throw new Error("Only npm test and npm run check are permitted.");
+      if (!["npm test", "npm run check", "python -m pytest", "python3 -m pytest", "pytest", "cargo test", "go test ./...", "mvn test", "dotnet test"].includes(args.command)) throw new Error("Test command is not on the fixed allowlist.");
       const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-validation-"));
       try {
         await fs.cp(root, sandbox, { recursive: true, force: false, filter: source => {

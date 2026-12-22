@@ -43,7 +43,7 @@ npm run check
 
 ## Agent core
 
-The main-process API exposes `localcoder.runAgent({ model, request, allowTests })` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets `allowTests: true`; only `npm test` and `npm run check` are permitted by the executor. Proposed changes are not written by the tool loop.
+The main-process API exposes `localcoder.runAgent({ model, request, allowTests })` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets `allowTests: true`; only fixed commands for npm, Python pytest, Cargo, Go, Maven, and dotnet are permitted by the executor. Proposed changes are not written by the tool loop.
 
 The earlier one-shot proposal workflow remains available. The multi-step runtime is available through the Run multi-step agent button. Runtime-generated proposals enter the same before/after review panel and approval-gated write path.
 
@@ -57,4 +57,4 @@ This is a substantial working foundation, not production-grade autonomous coding
 
 ## Privacy and safety
 
-Inference is sent to the local Ollama loopback endpoint. No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and bounded in size. It does not receive arbitrary shell access or install packages. Proposed file changes require human approval. The agent can run only the fixed approved commands npm test and npm run check, and only when the user enables test approval. These commands may execute project-defined scripts; review those scripts before approving them. Proposal validation excludes common secret files and symlinks from its disposable copy, but the process is not OS-sandboxed and retains the current user's permissions.
+Inference is sent to the local Ollama loopback endpoint. No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and bounded in size. It does not receive arbitrary shell access or install packages. Proposed file changes require human approval. The agent can run only fixed allowlisted commands (npm test/check, Python pytest, Cargo test, Go test, Maven test, or dotnet test), and only when the user enables test approval. These commands may execute project-defined scripts; review those scripts before approving them. Proposal validation excludes common secret files and symlinks from its disposable copy, but the process is not OS-sandboxed and retains the current user's permissions.
