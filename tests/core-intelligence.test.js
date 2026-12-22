@@ -1,0 +1,114 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { createObjectiveDraft, establishObjective, assertObjectivePreserved } = require("../src/agent/objective-engine");
+const { createInitialPlan, validatePlan } = require("../src/agent/planner");
+const { TaskState } = require("../src/agent/task-state");
+const { validateModelDecision, AgentOrchestrator, verifyAcceptanceEvidence } = require("../src/agent/orchestrator");
+const { ToolExecutor } = require("../src/agent/tool-executor");
+const { TaskStore } = require("../src/agent/task-store");
+
+function objective() {
+  return establishObjective(createObjectiveDraft("Add a greeting helper and tests."), {
+    canonicalObjective: "Add a greeting helper with tests.",
+    requirements: ["Export a greeting helper", "Add tests"],
+    constraints: ["Use existing project conventions"],
+    exclusions: [],
+    ambiguities: [],
+    acceptanceCriteria: [
+      { id: "AC-1", description: "A greeting helper is exported.", verification: "Read the exported module and run its tests." },
+      { id: "AC-2", description: "Tests cover normal and empty input.", verification: "Inspect and run the test cases." }
+    ]
+  });
+}
+
+test("objective draft preserves exact original request", () => {
+  const request = "  Add a helper.\nDo not change other files.  ";
+  const draft = createObjectiveDraft(request);
+  assert.equal(draft.originalRequest, request);
+  assert.equal(draft.canonicalObjective, null);
+});
+
+test("objective establishment requires unique criteria and verification methods", () => {
+  const draft = createObjectiveDraft("Add feature");
+  assert.throws(() => establishObjective(draft, { canonicalObjective: "Add feature", acceptanceCriteria: [{ id: "AC-1", description: "Works" }] }), /verification method/);
+  const established = objective();
+  assert.equal(assertObjectivePreserved(established), true);
+  assert.equal(established.acceptanceCriteria.length, 2);
+});
+
+test("planner validates dependencies and rejects cycles", () => {
+  const task = objective();
+  const plan = createInitialPlan(task);
+  assert.equal(validatePlan(plan, task).length, 4);
+  const cyclic = plan.map(item => ({ ...item, dependsOn: [...item.dependsOn] }));
+  cyclic[0].dependsOn = [cyclic[1].id];
+  assert.throws(() => validatePlan(cyclic, task), /cycle/);
+});
+
+test("task state records actions and refuses invalid transitions", () => {
+  const state = new TaskState(objective());
+  state.recordAction({ tool: "read_file", success: true });
+  assert.equal(state.snapshot().actions.length, 1);
+  assert.throws(() => state.transition("made_up"));
+  state.cancel();
+  assert.throws(() => state.transition("investigating"));
+});
+
+test("model protocol rejects unknown tools and malformed final responses", () => {
+  assert.throws(() => validateModelDecision({ type: "tool_call", tool: "delete_everything", arguments: {} }), /unknown tool/);
+  assert.throws(() => validateModelDecision({ type: "final", summary: "done", acceptanceEvidence: "bad" }), /array/);
+  assert.equal(validateModelDecision({ type: "tool_call", tool: "read_file", arguments: { path: "a.js" } }).tool, "read_file");
+});
+
+test("orchestrator completes a tool loop and returns an approval-gated proposal", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-"));
+  try {
+    await fs.writeFile(path.join(root, "index.js"), "module.exports = 1;\n");
+    const stateHolder = { testResults: [], recordAction() {}, recordObservation() {}, recordError() {} };
+    const executor = new ToolExecutor({ root, taskState: stateHolder });
+    const decisions = [
+      { type: "tool_call", tool: "read_file", arguments: { path: "index.js" } },
+      { type: "tool_call", tool: "propose_changes", arguments: { summary: "Add greeting helper", changes: [{ path: "greeting.js", content: "module.exports = () => 'hello';\n" }] } },
+      { type: "final", summary: "The change is prepared for review.", acceptanceEvidence: [{ criterionId: "AC-1", status: "passed", evidence: "Proposed export is present." }, { criterionId: "AC-2", status: "unverified", evidence: "Tests have not been run." }] }
+    ];
+    const model = { async respond() { return decisions.shift(); } };
+    const orchestrator = new AgentOrchestrator({ model, executor });
+    const result = await orchestrator.run(objective());
+    assert.equal(result.status, "partially_completed");
+    assert.equal(result.proposal.changes[0].path, "greeting.js");
+    assert.equal(await fs.readFile(path.join(root, "index.js"), "utf8"), "module.exports = 1;\n");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("acceptance verifier never marks missing evidence as passed", () => {
+  const task = objective();
+  const result = verifyAcceptanceEvidence(task, [{ criterionId: "AC-1", status: "passed", evidence: "File inspected" }], []);
+  assert.equal(result.complete, false);
+  assert.equal(result.criteria[1].status, "unverified");
+});
+
+test("tool executor prevents workspace traversal and requires test approval", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-tools-"));
+  try {
+    await fs.writeFile(path.join(root, "a.js"), "const value = 1;\n");
+    const executor = new ToolExecutor({ root });
+    await assert.rejects(executor.execute("read_file", { path: "../outside" }));
+    await assert.rejects(executor.execute("run_tests", { command: "npm test" }), /approval/);
+    const found = await executor.execute("search_files", { query: "value" });
+    assert.equal(found.matches.length, 1);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("task store saves and reloads task snapshots", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-store-"));
+  try {
+    const store = new TaskStore(root);
+    const snapshot = { id: "task-123", status: "investigating" };
+    await store.save(snapshot);
+    assert.deepEqual(await store.load("task-123"), snapshot);
+    assert.deepEqual(await store.list(), ["task-123"]);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

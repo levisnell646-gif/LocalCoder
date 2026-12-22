@@ -1,0 +1,156 @@
+const { extractJson } = require("./agent-engine");
+const { assertObjectivePreserved } = require("./objective-engine");
+const { createInitialPlan, validatePlan } = require("./planner");
+const { TaskState } = require("./task-state");
+const { getToolDefinitions, getTool } = require("./tool-registry");
+
+const MAX_ITERATIONS = 32;
+const MAX_CONSECUTIVE_MODEL_ERRORS = 2;
+
+function validateModelDecision(raw) {
+  const value = typeof raw === "string" ? extractJson(raw) : raw;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Model response must be a JSON object.");
+  if (value.type === "tool_call") {
+    if (typeof value.tool !== "string" || !getTool(value.tool)) throw new Error("Model requested an unknown tool.");
+    if (!value.arguments || typeof value.arguments !== "object" || Array.isArray(value.arguments)) throw new Error("Tool arguments must be an object.");
+    return { type: "tool_call", tool: value.tool, arguments: value.arguments };
+  }
+  if (value.type === "final") {
+    if (typeof value.summary !== "string" || !value.summary.trim()) throw new Error("Final response needs a summary.");
+    if (!Array.isArray(value.acceptanceEvidence)) throw new Error("Final response needs acceptance evidence.");
+    return { type: "final", summary: value.summary.trim(), acceptanceEvidence: value.acceptanceEvidence };
+  }
+  throw new Error("Model response type must be tool_call or final.");
+}
+
+class AgentOrchestrator {
+  constructor({ model, executor, maxIterations = MAX_ITERATIONS } = {}) {
+    if (!model || typeof model.respond !== "function") throw new Error("A model adapter with respond() is required.");
+    if (!executor || typeof executor.execute !== "function") throw new Error("A tool executor is required.");
+    this.model = model;
+    this.executor = executor;
+    this.maxIterations = Math.min(Math.max(maxIterations, 1), MAX_ITERATIONS);
+    this.activeTasks = new Map();
+  }
+
+  cancel(taskId) {
+    const task = this.activeTasks.get(taskId);
+    if (!task) return false;
+    task.cancel();
+    return true;
+  }
+
+  async run(objective, { onEvent = () => {} } = {}) {
+    assertObjectivePreserved(objective);
+    if (objective.status === "needs_clarification") return { status: "needs_clarification", objective, questions: objective.ambiguities };
+    const task = new TaskState(objective);
+    this.executor.taskState = task;
+    this.activeTasks.set(task.id, task);
+    task.plan = validatePlan(createInitialPlan(objective), objective);
+    task.transition("investigating");
+    const messages = [{ role: "user", content: JSON.stringify({
+      originalRequest: objective.originalRequest,
+      canonicalObjective: objective.canonicalObjective,
+      requirements: objective.requirements,
+      constraints: objective.constraints,
+      exclusions: objective.exclusions,
+      acceptanceCriteria: objective.acceptanceCriteria,
+      plan: task.plan,
+      instruction: "Investigate the project, ground all conclusions in tool evidence, use tools as needed, submit code only through propose_changes, and finish with criterion-by-criterion evidence. Do not claim completion without verification."
+    }) }];
+    const recentCalls = new Map();
+    let consecutiveErrors = 0;
+    try {
+      while (task.iteration < this.maxIterations) {
+        if (task.cancelled) return { status: "cancelled", task: task.snapshot() };
+        task.iteration += 1;
+        let decision;
+        try {
+          const raw = await this.model.respond({ messages, tools: getToolDefinitions(), task: task.snapshot() });
+          decision = validateModelDecision(raw);
+          consecutiveErrors = 0;
+        } catch (error) {
+          task.recordError(error, "model_protocol");
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= MAX_CONSECUTIVE_MODEL_ERRORS) throw error;
+          messages.push({ role: "user", content: "Your previous response was invalid: " + error.message + ". Return one valid tool_call or final JSON object." });
+          continue;
+        }
+        if (decision.type === "tool_call") {
+          const signature = decision.tool + ":" + JSON.stringify(decision.arguments);
+          const count = (recentCalls.get(signature) || 0) + 1;
+          recentCalls.set(signature, count);
+          if (count > 2) {
+            const result = { error: "Repeated identical tool call blocked after two attempts." };
+            messages.push({ role: "assistant", content: JSON.stringify(decision) }, { role: "user", content: JSON.stringify({ toolResult: result }) });
+            task.recordAction({ type: "blocked_tool", tool: decision.tool, arguments: decision.arguments, success: false });
+            continue;
+          }
+          onEvent({ type: "tool_start", tool: decision.tool, iteration: task.iteration });
+          let result;
+          try {
+            if (decision.tool === "run_tests") task.transition("testing");
+            result = await this.executor.execute(decision.tool, decision.arguments);
+            if (decision.tool === "run_tests") task.transition("investigating");
+            if (decision.tool === "propose_changes") {
+              task.proposedChanges = this.executor.proposal?.changes || [];
+              task.transition("awaiting_approval");
+            }
+            onEvent({ type: "tool_complete", tool: decision.tool, result });
+          } catch (error) {
+            task.recordError(error, "tool:" + decision.tool);
+            result = { error: error.message };
+            onEvent({ type: "tool_error", tool: decision.tool, error: error.message });
+            if (task.status === "testing") task.transition("investigating");
+          }
+          messages.push(
+            { role: "assistant", content: JSON.stringify(decision) },
+            { role: "user", content: JSON.stringify({ toolResult: { tool: decision.tool, result } }) }
+          );
+          continue;
+        }
+        const evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
+        const proposal = this.executor.proposal;
+        const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults);
+        const status = verification.complete ? (proposal ? "awaiting_approval" : "completed") : "partially_completed";
+        task.transition(status);
+        task.recordObservation({ type: "final_summary", summary: decision.summary, evidence, verification });
+        return { status, summary: decision.summary, evidence, verification, proposal, task: task.snapshot() };
+      }
+      task.transition("partially_completed");
+      return { status: "iteration_limit", summary: "Stopped at the configured iteration limit.", task: task.snapshot(), proposal: this.executor.proposal };
+    } catch (error) {
+      task.recordError(error, "orchestrator");
+      if (task.status !== "cancelled") task.transition("failed");
+      return { status: "failed", error: error.message, task: task.snapshot(), proposal: this.executor.proposal };
+    } finally {
+      this.activeTasks.delete(task.id);
+    }
+  }
+}
+
+function validateAcceptanceEvidence(evidence, objective) {
+  if (!Array.isArray(evidence)) throw new Error("Acceptance evidence must be an array.");
+  const known = new Set(objective.acceptanceCriteria.map(item => item.id));
+  const seen = new Set();
+  return evidence.map(item => {
+    if (!item || !known.has(item.criterionId) || seen.has(item.criterionId)) throw new Error("Evidence references an unknown or duplicate criterion.");
+    if (!["passed", "failed", "unverified"].includes(item.status) || typeof item.evidence !== "string") throw new Error("Invalid acceptance evidence.");
+    seen.add(item.criterionId);
+    return { criterionId: item.criterionId, status: item.status, evidence: item.evidence };
+  });
+}
+
+function verifyAcceptanceEvidence(objective, evidence, testResults = []) {
+  const byId = new Map(evidence.map(item => [item.criterionId, item]));
+  const criteria = objective.acceptanceCriteria.map(criterion => {
+    const item = byId.get(criterion.id);
+    const status = item?.status || "unverified";
+    return { id: criterion.id, description: criterion.description, status, evidence: item?.evidence || "No evidence supplied." };
+  });
+  const testsFailed = testResults.some(result => result.passed === false);
+  const allPassed = criteria.every(item => item.status === "passed") && !testsFailed;
+  return { complete: allPassed, criteria, testsFailed, testsRun: testResults.length };
+}
+
+module.exports = { AgentOrchestrator, validateModelDecision, validateAcceptanceEvidence, verifyAcceptanceEvidence, MAX_ITERATIONS };

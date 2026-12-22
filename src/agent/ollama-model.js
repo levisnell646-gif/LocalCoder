@@ -1,0 +1,44 @@
+const { extractJson } = require("./agent-engine");
+const { establishObjective } = require("./objective-engine");
+
+class OllamaModel {
+  constructor({ baseUrl = "http://127.0.0.1:11434", model, timeoutMs = 180000 } = {}) {
+    if (!model || typeof model !== "string") throw new Error("An Ollama model name is required.");
+    const url = new URL(baseUrl);
+    if (!["127.0.0.1", "localhost", "::1"].includes(url.hostname)) throw new Error("LocalCoder only supports a loopback Ollama endpoint.");
+    this.baseUrl = url.origin;
+    this.model = model;
+    this.timeoutMs = timeoutMs;
+  }
+
+  async chat(messages) {
+    const response = await fetch(this.baseUrl + "/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: this.model, stream: false, format: "json", messages, options: { temperature: 0.1 } }),
+      signal: AbortSignal.timeout(this.timeoutMs)
+    });
+    if (!response.ok) throw new Error("Ollama request failed: " + response.status);
+    const payload = await response.json();
+    const content = payload.message?.content;
+    if (typeof content !== "string" || !content.trim()) throw new Error("Ollama returned an empty response.");
+    return content;
+  }
+
+  async analyzeObjective(draft) {
+    const raw = await this.chat([
+      { role: "system", content: "Analyze coding requests conservatively. Preserve the user's intended scope; do not invent features. Return JSON with canonicalObjective, requirements (string[]), constraints (string[]), exclusions (string[]), ambiguities (string[]), and acceptanceCriteria (array of {id, description, verification}). Each criterion must be observable and have a practical verification method. If a critical ambiguity prevents safe implementation, list it in ambiguities. Do not claim to have inspected the project." },
+      { role: "user", content: "Exact original request (preserve its meaning):\n" + draft.originalRequest }
+    ]);
+    return establishObjective(draft, extractJson(raw));
+  }
+
+  async respond({ messages, tools }) {
+    return this.chat([
+      { role: "system", content: "You are the decision engine for LocalCoder. Return exactly one JSON object. To use a tool return {\"type\":\"tool_call\",\"tool\":\"tool_name\",\"arguments\":{...}}. To finish return {\"type\":\"final\",\"summary\":\"...\",\"acceptanceEvidence\":[{\"criterionId\":\"AC-1\",\"status\":\"passed|failed|unverified\",\"evidence\":\"...\"}]}. Never claim a tool ran unless its result appears in the conversation. File changes must be submitted through propose_changes; this tool does not write files. Available tools: " + JSON.stringify(tools) },
+      ...messages
+    ]);
+  }
+}
+
+module.exports = { OllamaModel };

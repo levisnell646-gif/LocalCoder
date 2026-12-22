@@ -78,6 +78,8 @@ async function discoverWorkspaceFiles(root) {
 }
 
 async function collectWorkspaceContext(root, request = "") {
+  // Normalize the workspace root once so Windows short names/casing and symlink resolution agree.
+  root = await fs.realpath(root);
   const discovered = await discoverWorkspaceFiles(root);
   const terms = requestTerms(request);
   const candidates = discovered.files

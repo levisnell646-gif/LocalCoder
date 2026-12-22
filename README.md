@@ -4,20 +4,22 @@ A local-first desktop coding agent built around locally hosted language models.
 
 ## Current foundation
 
-- Windows-friendly Electron desktop shell.
-- Workspace picker and basic project file browser.
-- Local Ollama connection and installed-model selector.
-- Local chat with Ollama at `127.0.0.1:11434`.
-- Initial agent proposal engine: reads a bounded source snapshot, asks the local model for a structured plan and complete file replacements, and waits for explicit approval before writing.
-- Workspace path validation, symlink checks, file-size limits, expiring approval tokens, and optimistic concurrency checks.
-- Tests and Windows CI.
+- Windows-friendly Electron desktop shell, workspace picker, project browser and local Ollama chat.
+- Bounded workspace context collection with task-relevance ranking.
+- Objective engine that preserves the exact original request and establishes requirements, constraints, exclusions, ambiguities and verifiable acceptance criteria.
+- Project tools for listing, searching and reading files, reading common project manifests, inspecting Git status/diff statistics, running explicitly approved test commands, and staging changes for review.
+- Multi-step model/tool orchestration with structured protocol validation, iteration limits, repeated-call blocking, cancellation state, action history and explicit task states.
+- Approval-gated file proposals; the tool framework never writes proposed files directly.
+- Acceptance-evidence verification that treats missing evidence as unverified.
+- Local task snapshot persistence under the Electron user-data directory.
+- Workspace boundary checks, symlink restrictions, bounded file/search sizes and command allowlists.
 
 ## Requirements
 
 - Node.js 20 or newer
 - npm
 - Ollama installed locally
-- A coding/chat model downloaded in Ollama
+- A coding model downloaded in Ollama
 
 ## Run
 
@@ -36,25 +38,16 @@ npm test
 npm run check
 ```
 
-## How agent changes work
+## Agent core
 
-1. Select a project folder.
-2. Describe the coding task.
-3. LocalCoder reads a limited set of source files and asks Ollama for a structured proposal.
-4. Review the plan and complete proposed file contents.
-5. Explicitly approve the proposal before LocalCoder writes files.
+The main-process API exposes `localcoder.runAgent({ model, request, allowTests })` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets `allowTests: true`; only `npm test` and `npm run check` are permitted by the executor. Proposed changes are not written by the tool loop.
 
-The model does not get unrestricted shell access. The initial agent milestone does not autonomously run arbitrary commands, install packages, or claim tests passed. These capabilities will be introduced separately with explicit command approvals and verification.
+The earlier one-shot proposal workflow remains available. The multi-step runtime is a new backend capability; the existing screen has not yet been redesigned into a full task timeline or approval UI for runtime-generated proposals.
+
+## Important limitations
+
+This is a substantial core foundation, not a claim of production-grade autonomous coding. Symbol-aware language parsing, full dependency graphs, targeted patch application, robust transactional rollback, resumable mid-task execution, automatic test selection, autonomous correction loops after test failures, and broad end-to-end benchmarks remain incomplete. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the user's actual machine and model.
 
 ## Privacy and safety
 
-Inference requests go to the local Ollama service on loopback. No paid model API is required. The agent context is bounded by file count and size; common generated/dependency folders are excluded. File changes are constrained to the selected workspace and rejected if the original file changed after the proposal was created.
-
-## Roadmap
-
-1. Desktop shell and local model runtime.
-2. Structured task planning and approval-gated edits.
-3. Codebase search, symbols, and better context retrieval.
-4. Approved test execution and bounded correction loops.
-5. Independent verification, audit trail, checkpoints, and rollback.
-6. Hardware-aware model setup and optional VS Code integration.
+Inference is sent to the local Ollama loopback endpoint. No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and bounded in size. It does not receive arbitrary shell access, install packages, or directly write files through its tool interface.

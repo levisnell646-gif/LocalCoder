@@ -1,0 +1,20 @@
+const TOOL_DEFINITIONS = [
+  { name: "list_files", description: "List files and directories inside the selected workspace.", input: { path: "string, optional relative directory" }, risk: "read" },
+  { name: "search_files", description: "Search text in supported source files inside the selected workspace.", input: { query: "non-empty string", path: "optional relative directory" }, risk: "read" },
+  { name: "read_file", description: "Read a text file inside the selected workspace.", input: { path: "relative file path" }, risk: "read" },
+  { name: "read_project_config", description: "Read known project manifests and configuration files.", input: {}, risk: "read" },
+  { name: "git_status", description: "Read git status using a fixed safe command.", input: {}, risk: "read" },
+  { name: "git_diff", description: "Read the current unstaged diff using a fixed safe command.", input: {}, risk: "read" },
+  { name: "run_tests", description: "Run only the project's approved npm test or npm run check command.", input: { command: "npm test | npm run check" }, risk: "execute-approved" },
+  { name: "propose_changes", description: "Submit complete proposed file contents for review. This does not write files.", input: { summary: "string", changes: "array of {path, content}" }, risk: "proposal" }
+];
+
+function getToolDefinitions() {
+  return TOOL_DEFINITIONS.map(tool => ({ ...tool, input: { ...tool.input } }));
+}
+
+function getTool(name) {
+  return TOOL_DEFINITIONS.find(tool => tool.name === name) || null;
+}
+
+module.exports = { TOOL_DEFINITIONS, getToolDefinitions, getTool };

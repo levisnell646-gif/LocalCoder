@@ -1,0 +1,157 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { validateRelativePath } = require("./agent-engine");
+const { getTool } = require("./tool-registry");
+
+const MAX_READ_BYTES = 80_000;
+const MAX_SEARCH_FILES = 1200;
+const MAX_SEARCH_BYTES = 2_000_000;
+const SOURCE_PATTERN = /\.(js|cjs|mjs|ts|tsx|jsx|json|md|html|css|py|rs|go|java|cs|txt|yml|yaml|toml|sh|ps1)$/i;
+const IGNORED = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", "vendor", "target", "venv", ".venv"]);
+
+async function safeRoot(root) { return fs.realpath(root); }
+
+async function resolveInside(root, relativePath, allowMissing = false) {
+  const normalizedRoot = await safeRoot(root);
+  const safe = relativePath === "." ? "." : validateRelativePath(relativePath);
+  const absolute = path.resolve(normalizedRoot, safe);
+  const relative = path.relative(normalizedRoot, absolute);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Path is outside the workspace.");
+  const parent = await fs.realpath(allowMissing ? path.dirname(absolute) : absolute);
+  const parentRelative = path.relative(normalizedRoot, parent);
+  if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Symlinks outside the workspace are not allowed.");
+  return absolute;
+}
+
+async function walkFiles(root, start = ".") {
+  const base = await resolveInside(root, start);
+  const queue = [{ absolute: base, relative: start === "." ? "" : start.replace(/\\/g, "/") }];
+  const files = [];
+  let visited = 0;
+  while (queue.length && files.length < MAX_SEARCH_FILES && visited < 500) {
+    const current = queue.shift();
+    visited += 1;
+    const entries = await fs.readdir(current.absolute, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || IGNORED.has(entry.name)) continue;
+      const absolute = path.join(current.absolute, entry.name);
+      const relative = current.relative ? current.relative + "/" + entry.name : entry.name;
+      if (entry.isDirectory()) queue.push({ absolute, relative });
+      else if (entry.isFile() && SOURCE_PATTERN.test(entry.name)) files.push({ absolute, path: relative });
+      if (files.length >= MAX_SEARCH_FILES) break;
+    }
+  }
+  return files;
+}
+
+function runFixedCommand(root, command, timeoutMs = 120000) {
+  const allowed = new Map([["npm test", ["npm", ["test"]]], ["npm run check", ["npm", ["run", "check"]]], ["git status --short", ["git", ["status", "--short"]]], ["git diff --check", ["git", ["diff", "--check"]]], ["git diff --stat", ["git", ["diff", "--stat"]]]]);
+  if (!allowed.has(command)) throw new Error("Command is not on the fixed safe-command allowlist.");
+  const [program, args] = allowed.get(command);
+  return new Promise((resolve, reject) => {
+    const executable = process.platform === "win32" && program === "npm" ? "npm.cmd" : program;
+    const child = spawn(executable, args, { cwd: root, windowsHide: true, shell: process.platform === "win32" && program === "npm" });
+    let output = "";
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    const collect = chunk => { if (output.length < 160000) output += chunk.toString().slice(0, 160000 - output.length); };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.on("error", error => { clearTimeout(timer); reject(error); });
+    child.on("close", code => { clearTimeout(timer); resolve({ command, exitCode: code, passed: code === 0, output }); });
+  });
+}
+
+class ToolExecutor {
+  constructor({ root, taskState, commandApproval = false } = {}) {
+    if (!root) throw new Error("A workspace root is required.");
+    this.root = root;
+    this.taskState = taskState;
+    this.commandApproval = commandApproval;
+    this.proposal = null;
+  }
+
+  async execute(name, args = {}) {
+    if (!getTool(name)) throw new Error("Unknown tool: " + name);
+    const root = await safeRoot(this.root);
+    let result;
+    if (name === "list_files") {
+      const directory = typeof args.path === "string" ? args.path : ".";
+      const absolute = await resolveInside(root, directory);
+      const entries = await fs.readdir(absolute, { withFileTypes: true });
+      result = entries.filter(entry => !entry.name.startsWith(".") && !IGNORED.has(entry.name))
+        .map(entry => ({ name: entry.name, type: entry.isDirectory() ? "directory" : "file" }))
+        .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === "directory" ? -1 : 1);
+    } else if (name === "read_file") {
+      if (typeof args.path !== "string") throw new Error("A relative file path is required.");
+      const absolute = await resolveInside(root, args.path);
+      const stat = await fs.stat(absolute);
+      if (!stat.isFile() || stat.size > MAX_READ_BYTES) throw new Error("Only regular files under 80 KB can be read.");
+      result = { path: args.path, content: await fs.readFile(absolute, "utf8"), bytes: stat.size };
+    } else if (name === "search_files") {
+      if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 300) throw new Error("Search query must contain 1–300 characters.");
+      const files = await walkFiles(root, typeof args.path === "string" ? args.path : ".");
+      const matches = [];
+      let bytes = 0;
+      for (const file of files) {
+        if (matches.length >= 80 || bytes >= MAX_SEARCH_BYTES) break;
+        try {
+          const stat = await fs.stat(file.absolute);
+          if (stat.size > MAX_READ_BYTES || bytes + stat.size > MAX_SEARCH_BYTES) continue;
+          const content = await fs.readFile(file.absolute, "utf8");
+          bytes += stat.size;
+          const lines = content.split(/\r?\n/);
+          for (let index = 0; index < lines.length; index += 1) {
+            if (lines[index].toLowerCase().includes(args.query.toLowerCase())) {
+              matches.push({ path: file.path, line: index + 1, text: lines[index].slice(0, 500) });
+              if (matches.length >= 80) break;
+            }
+          }
+        } catch {}
+      }
+      result = { query: args.query, matches, filesScanned: files.length };
+    } else if (name === "read_project_config") {
+      const names = ["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "pom.xml", "build.gradle", "README.md"];
+      const configs = [];
+      for (const filename of names) {
+        try {
+          const absolute = await resolveInside(root, filename);
+          const stat = await fs.stat(absolute);
+          if (stat.isFile() && stat.size <= MAX_READ_BYTES) configs.push({ path: filename, content: await fs.readFile(absolute, "utf8") });
+        } catch (error) { if (error.code !== "ENOENT") throw error; }
+      }
+      result = configs;
+    } else if (name === "git_status" || name === "git_diff") {
+      result = await runFixedCommand(root, name === "git_status" ? "git status --short" : "git diff --stat");
+    } else if (name === "run_tests") {
+      if (!this.commandApproval) throw new Error("Test execution requires explicit command approval.");
+      if (!["npm test", "npm run check"].includes(args.command)) throw new Error("Only npm test and npm run check are permitted.");
+      result = await runFixedCommand(root, args.command);
+      if (this.taskState) this.taskState.testResults.push(result);
+    } else if (name === "propose_changes") {
+      if (!args || typeof args.summary !== "string" || !args.summary.trim() || !Array.isArray(args.changes) || !args.changes.length || args.changes.length > 8) {
+        throw new Error("A proposal needs a summary and between 1 and 8 changes.");
+      }
+      const seen = new Set();
+      const changes = [];
+      for (const change of args.changes) {
+        if (!change || typeof change.path !== "string" || typeof change.content !== "string") throw new Error("Each proposed change needs a path and complete content.");
+        const safe = validateRelativePath(change.path);
+        if (seen.has(safe.toLowerCase())) throw new Error("Duplicate proposed path.");
+        seen.add(safe.toLowerCase());
+        if (Buffer.byteLength(change.content) > 120000) throw new Error("A proposed file exceeds 120 KB.");
+        await resolveInside(root, safe, true);
+        changes.push({ path: safe, content: change.content });
+      }
+      this.proposal = { summary: args.summary.trim(), changes };
+      result = { stagedForHumanReview: true, files: changes.map(item => item.path), note: "No files were written. Human approval is required." };
+    }
+    if (this.taskState) {
+      this.taskState.recordAction({ type: "tool", tool: name, arguments: args, success: true });
+      this.taskState.recordObservation({ type: "tool_result", tool: name, result });
+    }
+    return result;
+  }
+}
+
+module.exports = { ToolExecutor, resolveInside, walkFiles, runFixedCommand };
