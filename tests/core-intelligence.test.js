@@ -398,3 +398,9 @@ test("task store rejects snapshots larger than its storage bound", async () => {
     await assert.rejects(store.save({ id: "task-large", content: "x".repeat(5 * 1024 * 1024) }), /5 MB/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+test("process-tree termination handles missing child processes without throwing", () => {
+  const { terminateProcessTree } = require("../src/agent/tool-executor");
+  assert.doesNotThrow(() => terminateProcessTree(null));
+  assert.doesNotThrow(() => terminateProcessTree({}));
+});

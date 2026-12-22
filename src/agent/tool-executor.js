@@ -48,6 +48,17 @@ async function walkFiles(root, start = ".") {
   return files;
 }
 
+function terminateProcessTree(child) {
+  if (!child?.pid) return;
+  if (process.platform === "win32") {
+    const killer = spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    killer.on("error", () => child.kill());
+  } else {
+    try { process.kill(-child.pid, "SIGKILL"); }
+    catch { child.kill("SIGKILL"); }
+  }
+}
+
 function runFixedCommand(root, command, timeoutMs = 120000, signal) {
   const allowed = new Map([
     ["npm test", ["npm", ["test"], true]], ["npm run check", ["npm", ["run", "check"], true]],
@@ -61,10 +72,11 @@ function runFixedCommand(root, command, timeoutMs = 120000, signal) {
   if (signal?.aborted) return Promise.reject(new Error("Command cancelled."));
   return new Promise((resolve, reject) => {
     const executable = process.platform === "win32" && windowsShell ? program + ".cmd" : program;
-    const child = spawn(executable, args, { cwd: root, windowsHide: true, shell: process.platform === "win32" && windowsShell });
+    const child = spawn(executable, args, { cwd: root, windowsHide: true, shell: process.platform === "win32" && windowsShell, detached: process.platform !== "win32" });
     let output = "";
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    const abort = () => child.kill();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; terminateProcessTree(child); }, timeoutMs);
+    const abort = () => terminateProcessTree(child);
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
     const collect = chunk => { if (output.length < 160000) output += chunk.toString().slice(0, 160000 - output.length); };
@@ -78,7 +90,9 @@ function runFixedCommand(root, command, timeoutMs = 120000, signal) {
     child.on("close", code => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
-      resolve({ command, exitCode: code, passed: !signal?.aborted && code === 0, output: output + (signal?.aborted ? "\nCommand cancelled." : "") });
+      const passed = !signal?.aborted && !timedOut && code === 0;
+      resolve({ command, exitCode: code, passed, timedOut, cancelled: Boolean(signal?.aborted),
+        output: output + (signal?.aborted ? "\nCommand cancelled." : timedOut ? "\nCommand timed out." : "") });
     });
   });
 }
@@ -291,4 +305,4 @@ class ToolExecutor {
   }
 }
 
-module.exports = { ToolExecutor, resolveInside, walkFiles, runFixedCommand };
+module.exports = { ToolExecutor, resolveInside, walkFiles, runFixedCommand, terminateProcessTree };
