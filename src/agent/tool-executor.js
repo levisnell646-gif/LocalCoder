@@ -60,6 +60,7 @@ function runFixedCommand(root, command, timeoutMs = 120000, signal) {
     const timer = setTimeout(() => child.kill(), timeoutMs);
     const abort = () => child.kill();
     signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
     const collect = chunk => { if (output.length < 160000) output += chunk.toString().slice(0, 160000 - output.length); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
