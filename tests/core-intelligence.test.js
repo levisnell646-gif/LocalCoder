@@ -146,7 +146,7 @@ test("targeted edit proposals require exact matches and never write files", asyn
   try {
     const target = path.join(root, "src");
     await fs.mkdir(target);
-    await fs.writeFile(path.join(target, "app.js"), "const greeting = 'hello';\\nmodule.exports = greeting;\\n");
+    await fs.writeFile(path.join(target, "app.js"), "const greeting = 'hello';\nmodule.exports = greeting;\n");
     const executor = new ToolExecutor({ root });
     const proposal = await executor.execute("propose_edits", {
       summary: "Correct the greeting constant.",
@@ -169,7 +169,7 @@ test("proposal validation runs only in a disposable copy", async () => {
   try {
     await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
     await fs.mkdir(path.join(root, "tests"));
-    await fs.writeFile(path.join(root, "tests", "sample.test.js"), "const test = require('node:test'); const assert = require('node:assert/strict'); test('sample', () => assert.equal(1 + 1, 2));\\n");
+    await fs.writeFile(path.join(root, "tests", "sample.test.js"), "const test = require('node:test'); const assert = require('node:assert/strict'); test('sample', () => assert.equal(1 + 1, 2));\n");
     const executor = new ToolExecutor({ root, commandApproval: true });
     await executor.execute("propose_changes", { summary: "Add a test file", changes: [{ path: "new.txt", content: "staged" }] });
     const result = await executor.execute("validate_proposal", { command: "npm test" });
