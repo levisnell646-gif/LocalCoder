@@ -40,7 +40,7 @@ class AgentOrchestrator {
     return true;
   }
 
-  async run(objective, { onEvent = () => {}, resumeSnapshot = null } = {}) {
+  async run(objective, { onEvent = () => {}, resumeSnapshot = null, signal } = {}) {
     assertObjectivePreserved(objective);
     if (objective.status === "needs_clarification") return { status: "needs_clarification", objective, questions: objective.ambiguities };
     const task = resumeSnapshot ? TaskState.restore(resumeSnapshot) : new TaskState(objective);
@@ -77,7 +77,7 @@ class AgentOrchestrator {
         await emit({ type: "iteration", iteration: task.iteration });
         let decision;
         try {
-          const raw = await this.model.respond({ messages, tools: getToolDefinitions(), task: task.snapshot() });
+          const raw = await this.model.respond({ messages, tools: getToolDefinitions(), task: task.snapshot(), signal });
           decision = validateModelDecision(raw);
           consecutiveErrors = 0;
         } catch (error) {
@@ -137,6 +137,11 @@ class AgentOrchestrator {
       task.transition("partially_completed");
       return { status: "iteration_limit", summary: "Stopped at the configured iteration limit.", task: task.snapshot(), proposal: this.executor.proposal };
     } catch (error) {
+      if (signal?.aborted && !task.cancelled) task.cancel();
+      if (task.cancelled) {
+        task.recordObservation({ type: "cancellation", reason: "The user requested cancellation." });
+        return { status: "cancelled", task: task.snapshot(), proposal: this.executor.proposal };
+      }
       task.recordError(error, "orchestrator");
       if (task.status !== "cancelled") task.transition("failed");
       return { status: "failed", error: error.message, task: task.snapshot(), proposal: this.executor.proposal };

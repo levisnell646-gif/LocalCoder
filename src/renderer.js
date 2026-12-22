@@ -2,6 +2,33 @@ const $ = id => document.getElementById(id);
 let pendingProposalToken = null;
 let lastTestOutput = "";
 let resumableTaskId = null;
+let activeTaskId = null;
+let agentProgressUnsubscribe = null;
+
+function showAgentProgress(progress) {
+  if (progress.taskId) activeTaskId = progress.taskId;
+  const label = progress.tool ? "Working with " + progress.tool :
+    progress.type === "iteration" ? "Thinking · step " + progress.iteration :
+    progress.type === "task_started" ? "Starting task…" :
+    progress.type === "checkpoint" ? "Checkpoint saved" : progress.status || "Working…";
+  $("agent-progress").textContent = label;
+  $("agent-progress").hidden = false;
+  if (["completed", "partially_completed", "failed", "cancelled", "awaiting_approval"].includes(progress.status)) {
+    $("cancel-agent").hidden = true;
+    activeTaskId = null;
+  }
+}
+
+async function cancelAgent() {
+  if (!activeTaskId) return;
+  $("cancel-agent").disabled = true;
+  try {
+    const result = await window.localcoder.cancelAgent(activeTaskId);
+    if (result.cancelled) $("agent-progress").textContent = "Cancellation requested…";
+    else $("agent-progress").textContent = result.reason || "Task is no longer active.";
+  } catch (error) { addMessage("Could not cancel task: " + error.message, "assistant"); }
+  finally { $("cancel-agent").disabled = false; }
+}
 
 function updateResumeControl(task) {
   if (!task?.id || !["failed", "partially_completed", "investigating", "testing", "recovering", "executing"].includes(task.status)) return;
@@ -15,6 +42,7 @@ async function resumeAgent() {
   if (!model || !resumableTaskId) return;
   $("resume-agent").disabled = true;
   $("run-agent").disabled = true;
+  $("cancel-agent").hidden = false;
   try {
     const result = await window.localcoder.resumeAgent({ model, taskId: resumableTaskId, allowTests: $("allow-agent-tests").checked });
     updateResumeControl(result.task);
@@ -26,7 +54,7 @@ async function resumeAgent() {
       $("resume-agent").hidden = true;
     }
   } catch (error) { addMessage("Could not resume task: " + error.message, "assistant"); }
-  finally { $("resume-agent").disabled = false; $("run-agent").disabled = false; }
+  finally { $("resume-agent").disabled = false; $("run-agent").disabled = false; $("cancel-agent").hidden = true; activeTaskId = null; }
 }
 
 async function refreshRuntime() {
@@ -198,6 +226,7 @@ async function runAgent() {
   addMessage(message, "user");
   $("run-agent").disabled = true;
   $("send-button").disabled = true;
+  $("cancel-agent").hidden = false;
   try {
     const result = await window.localcoder.runAgent({ model, request: message, allowTests: $("allow-agent-tests").checked });
     updateResumeControl(result.task);
@@ -216,6 +245,8 @@ async function runAgent() {
   } finally {
     $("run-agent").disabled = false;
     $("send-button").disabled = false;
+    $("cancel-agent").hidden = true;
+    activeTaskId = null;
   }
 }
 
@@ -275,6 +306,8 @@ $("chat-form").addEventListener("submit", async event => {
 $("run-tests").addEventListener("click", runTests);
 $("run-agent").addEventListener("click", runAgent);
 $("resume-agent").addEventListener("click", resumeAgent);
+$("cancel-agent").addEventListener("click", cancelAgent);
+agentProgressUnsubscribe = window.localcoder.onAgentProgress(showAgentProgress);
 $("fix-failure").addEventListener("click", async () => {
   const task = "The project's test or check command failed. Diagnose the output and propose a minimal fix. Do not claim tests pass unless verified.\n\n" + lastTestOutput.slice(-16000);
   await requestProposal(task);

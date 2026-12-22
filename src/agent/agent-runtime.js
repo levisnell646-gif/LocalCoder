@@ -16,18 +16,30 @@ class AgentRuntime {
     this.taskStore = taskDirectory ? new TaskStore(path.resolve(taskDirectory)) : null;
     this.allowTests = allowTests === true;
     this.proposalEngine = proposalEngine || null;
+    this.activeController = null;
+    this.activeTaskId = null;
+  }
+
+  cancel(taskId) {
+    if (!this.activeController || !this.activeTaskId || taskId !== this.activeTaskId) return false;
+    this.activeController.abort(new Error("Cancelled by user."));
+    return true;
   }
 
   async run(request, options = {}) {
+    const controller = new AbortController();
+    this.activeController = controller;
     const draft = createObjectiveDraft(request);
-    const objective = await this.model.analyzeObjective(draft);
+    const objective = await this.model.analyzeObjective(draft, { signal: controller.signal });
     if (objective.status === "needs_clarification") return { status: "needs_clarification", objective, questions: objective.ambiguities };
     const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
     const callerEvent = options.onEvent;
     const result = await orchestrator.run(objective, {
       ...options,
+      signal: controller.signal,
       onEvent: async event => {
+        this.activeTaskId = event.task?.id || this.activeTaskId;
         if (this.taskStore && event.task) {
           try { await this.taskStore.save(event.task); }
           catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
@@ -45,6 +57,8 @@ class AgentRuntime {
 
   async resume(taskId, options = {}) {
     if (!this.taskStore) throw new Error("Task persistence is not configured.");
+    const controller = new AbortController();
+    this.activeController = controller;
     const snapshot = await this.taskStore.load(taskId);
     const objective = snapshot.objective;
     if (!objective || typeof objective.originalRequest !== "string") throw new Error("Saved task objective is invalid.");
@@ -53,8 +67,10 @@ class AgentRuntime {
     const callerEvent = options.onEvent;
     const result = await orchestrator.run(objective, {
       ...options,
+      signal: controller.signal,
       resumeSnapshot: snapshot,
       onEvent: async event => {
+        this.activeTaskId = event.task?.id || this.activeTaskId;
         try { await this.taskStore.save(event.task); }
         catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
         if (typeof callerEvent === "function") await callerEvent(event);

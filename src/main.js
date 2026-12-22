@@ -7,6 +7,28 @@ const { AgentRuntime } = require("./agent/agent-runtime");
 const agentEngine = new AgentEngine();
 let mainWindow;
 let workspaceRoot = null;
+const activeAgentRuntimes = new Map();
+
+async function runAgentWithProgress(runtime, operation) {
+  const sendProgress = event => {
+    const taskId = event.task?.id;
+    if (taskId) activeAgentRuntimes.set(taskId, runtime);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("agent:progress", {
+        type: event.type, taskId: taskId || null, status: event.task?.status || null,
+        tool: event.tool || null, iteration: event.iteration || null
+      });
+    }
+  };
+  try {
+    const result = await operation({ onEvent: sendProgress });
+    if (result.task?.id) activeAgentRuntimes.delete(result.task.id);
+    return result;
+  } catch (error) {
+    for (const [id, active] of activeAgentRuntimes) if (active === runtime) activeAgentRuntimes.delete(id);
+    throw error;
+  }
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -80,7 +102,7 @@ ipcMain.handle("agent:run", async (_event, payload) => {
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
     allowTests: payload.allowTests === true, proposalEngine: agentEngine
   });
-  return runtime.run(payload.request);
+  return runAgentWithProgress(runtime, options => runtime.run(payload.request, options));
 });
 
 ipcMain.handle("agent:resume", async (_event, payload) => {
@@ -91,7 +113,15 @@ ipcMain.handle("agent:resume", async (_event, payload) => {
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
     allowTests: payload.allowTests === true, proposalEngine: agentEngine
   });
-  return runtime.resume(payload.taskId);
+  return runAgentWithProgress(runtime, options => runtime.resume(payload.taskId, options));
+});
+
+ipcMain.handle("agent:cancel", async (_event, taskId) => {
+  if (typeof taskId !== "string") throw new Error("A task ID is required.");
+  const runtime = activeAgentRuntimes.get(taskId);
+  if (!runtime) return { cancelled: false, reason: "Task is no longer active." };
+  const cancelled = runtime.cancel(taskId);
+  return { cancelled };
 });
 
 ipcMain.handle("agent:propose", async (_event, payload) => {
