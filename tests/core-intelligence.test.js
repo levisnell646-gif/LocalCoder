@@ -254,3 +254,29 @@ test("a user-cancelled task can be explicitly restored for later resumption", ()
   assert.equal(restored.cancelled, false);
   assert.equal(restored.id, task.id);
 });
+
+
+test("runtime lists resumable tasks only for their original workspace", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-list-"));
+  const other = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-other-"));
+  const storage = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-tasks-"));
+  try {
+    const store = new TaskStore(storage);
+    const good = new TaskState(objective());
+    good.conversation = [{ role: "user", content: "task context" }];
+    good.transition("investigating");
+    await store.save({ ...good.snapshot(), workspaceRoot: path.resolve(root) });
+    const foreign = new TaskState(objective());
+    foreign.conversation = [{ role: "user", content: "other workspace" }];
+    foreign.transition("investigating");
+    await store.save({ ...foreign.snapshot(), workspaceRoot: path.resolve(other) });
+    const { AgentRuntime } = require("../src/agent/agent-runtime");
+    const runtime = new AgentRuntime({ root, taskDirectory: storage, modelAdapter: {} });
+    const listed = await runtime.listResumableTasks();
+    assert.deepEqual(listed.map(item => item.id), [good.id]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(other, { recursive: true, force: true });
+    await fs.rm(storage, { recursive: true, force: true });
+  }
+});

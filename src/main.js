@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
 const { AgentEngine } = require("./agent/agent-engine");
 const { AgentRuntime } = require("./agent/agent-runtime");
+const { TaskStore } = require("./agent/task-store");
 const agentEngine = new AgentEngine();
 let mainWindow;
 let workspaceRoot = null;
@@ -114,6 +115,24 @@ ipcMain.handle("agent:resume", async (_event, payload) => {
     allowTests: payload.allowTests === true, proposalEngine: agentEngine
   });
   return runAgentWithProgress(runtime, options => runtime.resume(payload.taskId, options));
+});
+
+ipcMain.handle("agent:list-resumable", async () => {
+  if (!workspaceRoot) return [];
+  const store = new TaskStore(path.join(app.getPath("userData"), "tasks"));
+  const ids = await store.list();
+  const resumable = new Set(["failed", "partially_completed", "investigating", "testing", "recovering", "executing", "cancelled", "planning", "ready"]);
+  const tasks = [];
+  for (const id of ids) {
+    try {
+      const snapshot = await store.load(id);
+      if (snapshot.workspaceRoot !== path.resolve(workspaceRoot) || !resumable.has(snapshot.status) ||
+          !Array.isArray(snapshot.conversation) || !snapshot.conversation.length) continue;
+      tasks.push({ id, status: snapshot.status, originalRequest: snapshot.objective?.originalRequest || "Saved task",
+        updatedAt: snapshot.updatedAt || snapshot.createdAt || "" });
+    } catch {}
+  }
+  return tasks.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 });
 
 ipcMain.handle("agent:cancel", async (_event, taskId) => {

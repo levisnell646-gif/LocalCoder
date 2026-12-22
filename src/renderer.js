@@ -74,6 +74,21 @@ async function refreshRuntime() {
   }
 }
 
+async function refreshResumableTasks() {
+  try {
+    const tasks = await window.localcoder.listResumableTasks();
+    if (!tasks.length) {
+      resumableTaskId = null;
+      $("resume-agent").hidden = true;
+      return;
+    }
+    resumableTaskId = tasks[0].id;
+    $("resume-agent").hidden = false;
+    $("resume-agent").textContent = tasks.length > 1 ? "Resume latest saved task (" + tasks.length + ")" : "Resume saved task";
+    $("resume-agent").title = tasks[0].originalRequest;
+  } catch {}
+}
+
 async function openWorkspace() {
   try {
     const workspace = await window.localcoder.chooseWorkspace();
@@ -83,6 +98,7 @@ async function openWorkspace() {
     $("welcome").hidden = true;
     $("chat-panel").hidden = false;
     await renderTree(".");
+    await refreshResumableTasks();
   } catch (error) { alert(error.message); }
 }
 

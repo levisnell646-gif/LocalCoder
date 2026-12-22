@@ -41,7 +41,7 @@ class AgentRuntime {
       onEvent: async event => {
         this.activeTaskId = event.task?.id || this.activeTaskId;
         if (this.taskStore && event.task) {
-          try { await this.taskStore.save(event.task); }
+          try { await this.taskStore.save({ ...event.task, workspaceRoot: path.resolve(this.root) }); }
           catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
         }
         if (typeof callerEvent === "function") await callerEvent(event);
@@ -49,7 +49,7 @@ class AgentRuntime {
     });
     if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (this.taskStore && result.task) {
-      try { await this.taskStore.save(result.task); }
+      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root) }); }
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
@@ -62,6 +62,7 @@ class AgentRuntime {
     const snapshot = await this.taskStore.load(taskId);
     const objective = snapshot.objective;
     if (!objective || typeof objective.originalRequest !== "string") throw new Error("Saved task objective is invalid.");
+    if (snapshot.workspaceRoot !== path.resolve(this.root)) throw new Error("This saved task belongs to a different or unverified workspace.");
     const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests, signal: controller.signal });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
     const callerEvent = options.onEvent;
@@ -71,7 +72,7 @@ class AgentRuntime {
       resumeSnapshot: snapshot,
       onEvent: async event => {
         this.activeTaskId = event.task?.id || this.activeTaskId;
-        try { await this.taskStore.save(event.task); }
+        try { await this.taskStore.save({ ...event.task, workspaceRoot: path.resolve(this.root) }); }
         catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
         if (typeof callerEvent === "function") await callerEvent(event);
       }
@@ -79,6 +80,23 @@ class AgentRuntime {
     if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (result.task) await this.taskStore.save(result.task);
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
+  }
+
+  async listResumableTasks() {
+    if (!this.taskStore) return [];
+    const resumable = new Set(["failed", "partially_completed", "investigating", "testing", "recovering", "executing", "cancelled", "planning", "ready"]);
+    const ids = await this.taskStore.list();
+    const tasks = [];
+    for (const id of ids) {
+      try {
+        const snapshot = await this.taskStore.load(id);
+        if (snapshot.workspaceRoot !== path.resolve(this.root) || !resumable.has(snapshot.status) ||
+            !Array.isArray(snapshot.conversation) || !snapshot.conversation.length) continue;
+        tasks.push({ id, status: snapshot.status, originalRequest: snapshot.objective?.originalRequest || "Saved task",
+          updatedAt: snapshot.updatedAt || snapshot.createdAt || "" });
+      } catch {}
+    }
+    return tasks.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   }
 
   async stageProposal(proposal, plan) {

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("localcoder", {
   runAgent: payload => ipcRenderer.invoke("agent:run", payload),
   resumeAgent: payload => ipcRenderer.invoke("agent:resume", payload),
   cancelAgent: taskId => ipcRenderer.invoke("agent:cancel", taskId),
+  listResumableTasks: () => ipcRenderer.invoke("agent:list-resumable"),
   onAgentProgress: callback => {
     const listener = (_event, progress) => callback(progress);
     ipcRenderer.on("agent:progress", listener);
