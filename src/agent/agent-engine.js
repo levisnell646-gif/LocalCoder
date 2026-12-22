@@ -166,13 +166,14 @@ class AgentEngine {
       this.pending.delete(token);
       throw new Error("This proposal expired. Generate a fresh proposal before applying changes.");
     }
+    const workspaceRoot = await fs.realpath(workspaceRoot);
     const validated = [];
     for (const item of pending.snapshots) {
-      const absolute = path.resolve(pending.root, item.path);
-      const relative = path.relative(pending.root, absolute);
+      const absolute = path.resolve(workspaceRoot, item.path);
+      const relative = path.relative(workspaceRoot, absolute);
       if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("A proposed path escaped the workspace.");
       const realParent = await fs.realpath(path.dirname(absolute));
-      const parentRelative = path.relative(pending.root, realParent);
+      const parentRelative = path.relative(workspaceRoot, realParent);
       if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("A destination parent escaped the workspace.");
       let currentHash = null;
       let originalContent = null;
@@ -180,7 +181,7 @@ class AgentEngine {
         const leafStat = await fs.lstat(absolute);
         if (leafStat.isSymbolicLink()) throw new Error("Writing through symbolic links is not allowed.");
         const realExisting = await fs.realpath(absolute);
-        const existingRelative = path.relative(pending.root, realExisting);
+        const existingRelative = path.relative(workspaceRoot, realExisting);
         if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("A destination symlink escaped the workspace.");
         const existingStat = await fs.stat(realExisting);
         if (!existingStat.isFile() || existingStat.size > MAX_PROPOSED_FILE_BYTES) throw new Error("A destination is not a safe regular file.");
