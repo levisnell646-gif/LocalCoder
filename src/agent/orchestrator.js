@@ -154,7 +154,7 @@ class AgentOrchestrator {
         return { status, summary: decision.summary, evidence, verification, proposal, task: task.snapshot() };
       }
       task.transition("partially_completed");
-      return { status: "iteration_limit", summary: "Stopped at the configured iteration limit.", task: task.snapshot(), proposal: this.executor.proposal };
+      return { status: "partially_completed", summary: "Stopped at the configured iteration limit before all acceptance criteria were verified.", task: task.snapshot(), proposal: this.executor.proposal };
     } catch (error) {
       if (signal?.aborted && !task.cancelled) task.cancel();
       if (task.cancelled) {

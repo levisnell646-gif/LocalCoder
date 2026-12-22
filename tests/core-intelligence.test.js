@@ -71,8 +71,14 @@ test("orchestrator completes a tool loop and returns an approval-gated proposal"
     const executor = new ToolExecutor({ root, taskState: stateHolder });
     const decisions = [
       { type: "tool_call", tool: "read_file", arguments: { path: "index.js" } },
-      { type: "tool_call", tool: "propose_changes", arguments: { summary: "Add greeting helper", changes: [{ path: "greeting.js", content: "module.exports = () => 'hello';\n" }] } },
-      { type: "final", summary: "The change is prepared for review.", acceptanceEvidence: [{ criterionId: "AC-1", status: "passed", evidence: "Proposed export is present." }, { criterionId: "AC-2", status: "unverified", evidence: "Tests have not been run." }] }
+      { type: "tool_call", tool: "propose_changes", arguments: { summary: "Add greeting helper and tests", changes: [
+        { path: "greeting.js", content: "function greet(name = '') { return 'Hello, ' + name + '!'; }\\nmodule.exports = greet;\\n" },
+        { path: "greeting.test.js", content: "const test = require('node:test');\\nconst assert = require('node:assert/strict');\\nconst greet = require('./greeting');\\ntest('normal input', () => assert.equal(greet('A'), 'Hello, A!'));\\ntest('empty input', () => assert.equal(greet(''), 'Hello, !'));\\n" }
+      ] } },
+      { type: "final", summary: "The greeting helper and tests are prepared for review.", acceptanceEvidence: [
+        { criterionId: "AC-1", status: "passed", evidence: "module.exports = greet;" },
+        { criterionId: "AC-2", status: "passed", evidence: "assert.equal(greet(''), 'Hello, !')" }
+      ] }
     ];
     const model = { async respond() { return decisions.shift(); } };
     const orchestrator = new AgentOrchestrator({ model, executor });
