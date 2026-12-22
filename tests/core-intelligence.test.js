@@ -286,8 +286,8 @@ test("find_references returns bounded textual matches with source locations", as
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-references-"));
   try {
     await fs.mkdir(path.join(root, "src"));
-    await fs.writeFile(path.join(root, "src", "one.js"), "function greet() {}\\ngreet();\\n");
-    await fs.writeFile(path.join(root, "src", "two.js"), "const action = greet;\\n");
+    await fs.writeFile(path.join(root, "src", "one.js"), "function greet() {}\ngreet();\n");
+    await fs.writeFile(path.join(root, "src", "two.js"), "const action = greet;\n");
     const executor = new ToolExecutor({ root });
     const result = await executor.execute("find_references", { query: "greet" });
     assert.equal(result.semantic, false);

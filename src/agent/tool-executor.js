@@ -151,7 +151,7 @@ class ToolExecutor {
         const matches = [];
         const needle = args.query.toLowerCase();
         for (const file of filesToSearch) {
-          const lines = file.content.split(/\\r?\\n/);
+          const lines = file.content.split(/\r?\n/);
           for (let line = 0; line < lines.length; line += 1) {
             if (lines[line].toLowerCase().includes(needle)) {
               matches.push({ path: file.path, line: line + 1, text: lines[line].slice(0, 500) });
