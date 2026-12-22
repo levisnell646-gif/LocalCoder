@@ -1,0 +1,192 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const crypto = require("node:crypto");
+
+const MAX_CONTEXT_FILES = 24;
+const MAX_FILE_BYTES = 80_000;
+const MAX_PROPOSED_FILES = 8;
+const MAX_PROPOSED_FILE_BYTES = 120_000;
+const MAX_CONTEXT_BYTES = 500_000;
+
+function validateRelativePath(value) {
+  if (typeof value !== "string" || !value.trim() || value.includes("\\0")) throw new Error("Invalid file path.");
+  if (path.isAbsolute(value) || /^[a-zA-Z]:/.test(value)) throw new Error("Absolute paths are not allowed.");
+  const normalized = value.replace(/\\/g, "/");
+  const parts = normalized.split("/");
+  if (parts.some(part => !part || part === "." || part === "..")) throw new Error("Path traversal or empty path segments are not allowed.");
+  if (parts.some(part => part.startsWith(".") && part !== ".well-known")) throw new Error("Hidden paths are not available to the agent.");
+  return parts.join(path.sep);
+}
+
+async function resolveExistingFile(root, relativePath) {
+  const safeRelative = validateRelativePath(relativePath);
+  const candidate = path.resolve(root, safeRelative);
+  const relative = path.relative(root, candidate);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Path is outside the workspace.");
+  const real = await fs.realpath(candidate);
+  const realRelative = path.relative(root, real);
+  if (realRelative.startsWith("..") || path.isAbsolute(realRelative)) throw new Error("Symlinks outside the workspace are not allowed.");
+  const stat = await fs.stat(real);
+  if (!stat.isFile() || stat.size > MAX_FILE_BYTES) throw new Error("Agent context only includes files under 80 KB.");
+  return { absolute: real, content: await fs.readFile(real, "utf8") };
+}
+
+async function collectWorkspaceContext(root) {
+  const results = [];
+  let totalBytes = 0;
+  const ignored = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", "vendor"]);
+  const queue = [{ absolute: root, relative: "" }];
+  while (queue.length && results.length < MAX_CONTEXT_FILES && totalBytes < MAX_CONTEXT_BYTES) {
+    const current = queue.shift();
+    let entries;
+    try { entries = await fs.readdir(current.absolute, { withFileTypes: true }); } catch { continue; }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (ignored.has(entry.name) || entry.name.startsWith(".")) continue;
+      const absolute = path.join(current.absolute, entry.name);
+      const relative = current.relative ? current.relative + "/" + entry.name : entry.name;
+      if (entry.isDirectory()) { queue.push({ absolute, relative }); continue; }
+      if (!entry.isFile() || !/\.(js|cjs|mjs|ts|tsx|jsx|json|md|html|css|py|rs|go|java|cs|txt|yml|yaml|toml|sh|ps1)$/.test(entry.name)) continue;
+      try {
+        const stat = await fs.stat(absolute);
+        if (stat.size > MAX_FILE_BYTES || totalBytes + stat.size > MAX_CONTEXT_BYTES) continue;
+        const content = await fs.readFile(absolute, "utf8");
+        results.push({ path: relative, content });
+        totalBytes += Buffer.byteLength(content);
+        if (results.length >= MAX_CONTEXT_FILES || totalBytes >= MAX_CONTEXT_BYTES) break;
+      } catch {}
+    }
+  }
+  return results;
+}
+
+function extractJson(text) {
+  if (typeof text !== "string") throw new Error("The model returned no text.");
+  const cleaned = text.trim().replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
+  try { return JSON.parse(cleaned); } catch {}
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first >= 0 && last > first) {
+    try { return JSON.parse(cleaned.slice(first, last + 1)); } catch {}
+  }
+  throw new Error("The model did not return valid JSON. Ask it again with a more specific request.");
+}
+
+function validateProposal(raw) {
+  const value = extractJson(raw);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid proposal format.");
+  if (typeof value.summary !== "string" || !value.summary.trim()) throw new Error("The proposal needs a summary.");
+  if (!Array.isArray(value.plan) || value.plan.length > 12 || !value.plan.every(item => typeof item === "string")) throw new Error("The proposal plan is invalid.");
+  if (!Array.isArray(value.changes) || value.changes.length > MAX_PROPOSED_FILES) throw new Error("The proposal contains too many file changes.");
+  const seen = new Set();
+  const changes = value.changes.map(change => {
+    if (!change || typeof change !== "object" || typeof change.path !== "string" || typeof change.content !== "string") throw new Error("Each file change must include a path and complete file content.");
+    const safePath = validateRelativePath(change.path);
+    if (seen.has(safePath.toLowerCase())) throw new Error("The proposal contains duplicate file paths.");
+    seen.add(safePath.toLowerCase());
+    if (Buffer.byteLength(change.content) > MAX_PROPOSED_FILE_BYTES) throw new Error("A proposed file exceeds the 120 KB limit.");
+    return { path: safePath, content: change.content };
+  });
+  if (!changes.length) throw new Error("The model did not propose any file changes.");
+  return { summary: value.summary.trim(), plan: value.plan.slice(0, 12), changes };
+}
+
+function buildPrompt(request, files) {
+  const context = files.map(file => "### FILE: " + file.path + "\n" + file.content).join("\n\n");
+  return [
+    "You are LocalCoder, a local software engineering agent.",
+    "Analyze the user's coding task using the supplied workspace snapshot. Return exactly one JSON object and no markdown fences.",
+    "Required JSON schema: {\"summary\": string, \"plan\": string[], \"changes\": [{\"path\": string, \"content\": string}]}",
+    "For each changed file, provide the COMPLETE replacement file content, not a diff. Do not include unchanged files.",
+    "Do not invent unseen files or claim you ran tests. Do not request or write secrets. Never propose files outside the workspace.",
+    "Keep the plan concise. If you cannot safely complete the task from the available context, return a summary explaining the missing information and an empty changes array.",
+    "User task:\n" + request,
+    "Workspace snapshot (may be incomplete):\n" + context
+  ].join("\n\n");
+}
+
+class AgentEngine {
+  constructor() { this.pending = new Map(); }
+
+  async propose({ root, model, request }) {
+    if (typeof model !== "string" || !model.trim()) throw new Error("Select a local model first.");
+    if (typeof request !== "string" || !request.trim() || request.length > 8000) throw new Error("Enter a task under 8,000 characters.");
+    const realRoot = await fs.realpath(root);
+    const files = await collectWorkspaceContext(realRoot);
+    if (!files.length) throw new Error("I couldn't find readable source files in this workspace.");
+    const prompt = buildPrompt(request, files);
+    const response = await fetch("http://127.0.0.1:11434/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model, stream: false, format: "json",
+        messages: [{ role: "user", content: prompt }],
+        options: { temperature: 0.1 }
+      }),
+      signal: AbortSignal.timeout(180000)
+    });
+    if (!response.ok) throw new Error("Ollama request failed: " + response.status);
+    const payload = await response.json();
+    const proposal = validateProposal(payload.message?.content || "");
+    if (!proposal.changes.length) return { ...proposal, token: null, fileCount: 0 };
+    const snapshots = [];
+    for (const change of proposal.changes) {
+      const safeRelative = validateRelativePath(change.path);
+      const absolute = path.resolve(realRoot, safeRelative);
+      const parent = path.dirname(absolute);
+      const realParent = await fs.realpath(parent);
+      const parentRelative = path.relative(realRoot, realParent);
+      if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Proposed file parent escapes the workspace.");
+      let originalHash = null;
+      try {
+        const realExisting = await fs.realpath(absolute);
+        const existingRelative = path.relative(realRoot, realExisting);
+        if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("Existing file symlink escapes the workspace.");
+        const stat = await fs.stat(realExisting);
+        if (!stat.isFile() || stat.size > MAX_PROPOSED_FILE_BYTES) throw new Error("Existing file is too large to safely replace.");
+        originalHash = crypto.createHash("sha256").update(await fs.readFile(realExisting)).digest("hex");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      snapshots.push({ path: safeRelative, content: change.content, originalHash });
+    }
+    const token = crypto.randomUUID();
+    this.pending.set(token, { root: realRoot, snapshots, expiresAt: Date.now() + 15 * 60 * 1000 });
+    return { summary: proposal.summary, plan: proposal.plan, changes: proposal.changes, token, fileCount: proposal.changes.length };
+  }
+
+  async apply(token) {
+    const pending = this.pending.get(token);
+    if (!pending || pending.expiresAt < Date.now()) {
+      this.pending.delete(token);
+      throw new Error("This proposal expired. Generate a fresh proposal before applying changes.");
+    }
+    const validated = [];
+    for (const item of pending.snapshots) {
+      const absolute = path.resolve(pending.root, item.path);
+      const relative = path.relative(pending.root, absolute);
+      if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("A proposed path escaped the workspace.");
+      const realParent = await fs.realpath(path.dirname(absolute));
+      const parentRelative = path.relative(pending.root, realParent);
+      if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("A destination parent escaped the workspace.");
+      let currentHash = null;
+      try {
+        const realExisting = await fs.realpath(absolute);
+        const existingRelative = path.relative(pending.root, realExisting);
+        if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("A destination symlink escaped the workspace.");
+        currentHash = crypto.createHash("sha256").update(await fs.readFile(realExisting)).digest("hex");
+      } catch (error) { if (error.code !== "ENOENT") throw error; }
+      if (currentHash !== item.originalHash) throw new Error("File changed since proposal was generated: " + item.path + ". Generate a fresh proposal.");
+      validated.push({ ...item, absolute });
+    }
+    for (const item of validated) {
+      const temporary = item.absolute + ".localcoder-" + crypto.randomUUID() + ".tmp";
+      await fs.writeFile(temporary, item.content, { encoding: "utf8", flag: "wx" });
+      await fs.rename(temporary, item.absolute);
+    }
+    this.pending.delete(token);
+    return { applied: validated.map(item => item.path) };
+  }
+}
+
+module.exports = { AgentEngine, validateRelativePath, validateProposal, extractJson, buildPrompt, collectWorkspaceContext };
