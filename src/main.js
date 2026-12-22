@@ -72,7 +72,18 @@ ipcMain.handle("ollama:chat", async (_event, payload) => {
   return data.message?.content || "";
 });
 
-ipcMain.handle("agent:run", async (_event, payload) => {\n  if (!workspaceRoot) throw new Error("Choose a workspace first.");\n  if (!payload || typeof payload.model !== "string" || typeof payload.request !== "string") throw new Error("A local model and task request are required.");\n  const runtime = new AgentRuntime({ root: workspaceRoot, model: payload.model, taskDirectory: path.join(app.getPath("userData"), "tasks"), allowTests: payload.allowTests === true });\n  return runtime.run(payload.request);\n});\n\nipcMain.handle("agent:propose", async (_event, payload) => {
+ipcMain.handle("agent:run", async (_event, payload) => {
+  if (!workspaceRoot) throw new Error("Choose a workspace first.");
+  if (!payload || typeof payload.model !== "string" || typeof payload.request !== "string") throw new Error("A local model and task request are required.");
+  const runtime = new AgentRuntime({
+    root: workspaceRoot, model: payload.model,
+    taskDirectory: path.join(app.getPath("userData"), "tasks"),
+    allowTests: payload.allowTests === true, proposalEngine: agentEngine
+  });
+  return runtime.run(payload.request);
+});
+
+ipcMain.handle("agent:propose", async (_event, payload) => {
   if (!workspaceRoot) throw new Error("Choose a workspace first.");
   return agentEngine.propose({ root: workspaceRoot, model: payload?.model, request: payload?.request });
 });

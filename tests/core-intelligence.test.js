@@ -112,3 +112,18 @@ test("task store saves and reloads task snapshots", async () => {
     assert.deepEqual(await store.list(), ["task-123"]);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+const { extractSymbols, extractImports, isTestFile } = require("../src/agent/project-index");
+
+test("project index extracts supported symbols and imports", () => {
+  const symbols = extractSymbols("src/sample.js", "export class UserService {}\nexport function authenticate() {}");
+  assert.deepEqual(symbols.map(item => item.name), ["UserService", "authenticate"]);
+  const imports = extractImports("src/sample.js", 'const fs = require("node:fs");\nimport thing from "./thing.js";');
+  assert.deepEqual(imports.map(item => item.source), ["node:fs", "./thing.js"]);
+});
+
+test("project index recognizes common test file layouts", () => {
+  assert.equal(isTestFile("tests/auth.test.js"), true);
+  assert.equal(isTestFile("src/test_auth.py"), true);
+  assert.equal(isTestFile("src/auth.js"), false);
+});

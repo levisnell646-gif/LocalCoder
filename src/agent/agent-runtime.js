@@ -1,4 +1,7 @@
 const path = require("node:path");
+const fs = require("node:fs/promises");
+const crypto = require("node:crypto");
+const { validateRelativePath } = require("./agent-engine");
 const { createObjectiveDraft } = require("./objective-engine");
 const { OllamaModel } = require("./ollama-model");
 const { ToolExecutor } = require("./tool-executor");
@@ -6,12 +9,13 @@ const { AgentOrchestrator } = require("./orchestrator");
 const { TaskStore } = require("./task-store");
 
 class AgentRuntime {
-  constructor({ root, model, taskDirectory, allowTests = false, modelAdapter } = {}) {
+  constructor({ root, model, taskDirectory, allowTests = false, modelAdapter, proposalEngine } = {}) {
     if (!root) throw new Error("Choose a workspace before starting an agent task.");
     this.root = root;
     this.model = modelAdapter || new OllamaModel({ model });
     this.taskStore = taskDirectory ? new TaskStore(path.resolve(taskDirectory)) : null;
     this.allowTests = allowTests === true;
+    this.proposalEngine = proposalEngine || null;
   }
 
   async run(request, options = {}) {
@@ -21,11 +25,43 @@ class AgentRuntime {
     const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
     const result = await orchestrator.run(objective, options);
+    if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (this.taskStore && result.task) {
       try { await this.taskStore.save(result.task); }
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective };
+  }
+
+  async stageProposal(proposal, plan) {
+    const root = await fs.realpath(this.root);
+    const snapshots = [];
+    for (const change of proposal.changes) {
+      const relative = validateRelativePath(change.path);
+      const absolute = path.resolve(root, relative);
+      const parent = await fs.realpath(path.dirname(absolute));
+      const parentRelative = path.relative(root, parent);
+      if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Proposed file parent escapes the workspace.");
+      let originalHash = null;
+      let originalContent = null;
+      try {
+        const leaf = await fs.lstat(absolute);
+        if (leaf.isSymbolicLink()) throw new Error("Proposed destination cannot be a symbolic link.");
+        const real = await fs.realpath(absolute);
+        const existingRelative = path.relative(root, real);
+        if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("Proposed file escapes the workspace.");
+        const stat = await fs.stat(real);
+        if (!stat.isFile() || stat.size > 120000) throw new Error("Existing file is too large to replace.");
+        const bytes = await fs.readFile(real);
+        originalHash = crypto.createHash("sha256").update(bytes).digest("hex");
+        originalContent = bytes.toString("utf8");
+      } catch (error) { if (error.code !== "ENOENT") throw error; }
+      snapshots.push({ path: relative, content: change.content, originalHash, originalContent });
+    }
+    const token = crypto.randomUUID();
+    this.proposalEngine.pending.set(token, { root, snapshots, expiresAt: Date.now() + 15 * 60 * 1000 });
+    return { token, summary: proposal.summary, plan: plan.map(step => step.title), fileCount: snapshots.length,
+      changes: snapshots.map(item => ({ path: item.path, content: item.content, before: item.originalContent })) };
   }
 }
 

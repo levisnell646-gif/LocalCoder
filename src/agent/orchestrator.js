@@ -17,7 +17,7 @@ function validateModelDecision(raw) {
   }
   if (value.type === "final") {
     if (typeof value.summary !== "string" || !value.summary.trim()) throw new Error("Final response needs a summary.");
-    if (!Array.isArray(value.acceptanceEvidence)) throw new Error("Final response needs acceptance evidence.");
+    if (!Array.isArray(value.acceptanceEvidence)) throw new Error("Final response needs an acceptance evidence array.");
     return { type: "final", summary: value.summary.trim(), acceptanceEvidence: value.acceptanceEvidence };
   }
   throw new Error("Model response type must be tool_call or final.");

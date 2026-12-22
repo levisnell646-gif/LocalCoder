@@ -3,6 +3,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { validateRelativePath } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
+const { buildFileIndex } = require("./project-index");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
@@ -110,6 +111,30 @@ class ToolExecutor {
         } catch {}
       }
       result = { query: args.query, matches, filesScanned: files.length };
+    } else if (name === "find_symbol" || name === "inspect_imports" || name === "discover_tests") {
+      const files = await walkFiles(root);
+      const indexedFiles = [];
+      let totalBytes = 0;
+      for (const file of files) {
+        if (totalBytes >= MAX_SEARCH_BYTES) break;
+        try {
+          const stat = await fs.stat(file.absolute);
+          if (stat.size > MAX_READ_BYTES || totalBytes + stat.size > MAX_SEARCH_BYTES) continue;
+          const content = await fs.readFile(file.absolute, "utf8");
+          totalBytes += stat.size;
+          indexedFiles.push({ path: file.path, content });
+        } catch {}
+      }
+      const index = buildFileIndex(indexedFiles);
+      if (name === "find_symbol") {
+        if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 200) throw new Error("A symbol search query is required.");
+        const query = args.query.toLowerCase();
+        result = index.flatMap(file => file.symbols).filter(symbol => symbol.name.toLowerCase().includes(query)).slice(0, 100);
+      } else if (name === "inspect_imports") {
+        result = index.filter(file => !args.path || file.path === args.path).map(file => ({ path: file.path, imports: file.imports }));
+      } else {
+        result = { files: index.filter(file => file.isTest).map(file => file.path), scanned: index.length };
+      }
     } else if (name === "read_project_config") {
       const names = ["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "pom.xml", "build.gradle", "README.md"];
       const configs = [];

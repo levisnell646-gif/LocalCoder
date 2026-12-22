@@ -161,6 +161,36 @@ async function requestProposal(message) {
   finally { $("send-button").disabled = false; }
 }
 
+async function runAgent() {
+  const model = $("model-select").value;
+  const message = $("prompt").value.trim();
+  if (!model) { addMessage("No local model is available. Install one with Ollama first.", "assistant"); return; }
+  if (!message) { addMessage("Enter a task before starting the agent.", "assistant"); return; }
+  if (pendingProposalToken) await discardProposal();
+  $("prompt").value = "";
+  addMessage(message, "user");
+  $("run-agent").disabled = true;
+  $("send-button").disabled = true;
+  try {
+    const result = await window.localcoder.runAgent({ model, request: message, allowTests: $("allow-agent-tests").checked });
+    if (result.reviewProposal) {
+      addMessage(result.summary || "The agent prepared changes for review. Nothing has been written.", "assistant");
+      renderProposal(result.reviewProposal);
+    } else if (result.status === "needs_clarification") {
+      addMessage("I need clarification before safely proceeding: " + (result.questions || []).join("; "), "assistant");
+    } else {
+      addMessage((result.summary || "Agent stopped with status: " + result.status) +
+        (result.error ? "\nError: " + result.error : "") +
+        (result.status ? "\nStatus: " + result.status : ""), "assistant");
+    }
+  } catch (error) {
+    addMessage("Agent error: " + error.message, "assistant");
+  } finally {
+    $("run-agent").disabled = false;
+    $("send-button").disabled = false;
+  }
+}
+
 async function runTests() {
   $("run-tests").disabled = true;
   $("terminal-panel").hidden = false;
@@ -215,6 +245,7 @@ $("chat-form").addEventListener("submit", async event => {
   await requestProposal(message);
 });
 $("run-tests").addEventListener("click", runTests);
+$("run-agent").addEventListener("click", runAgent);
 $("fix-failure").addEventListener("click", async () => {
   const task = "The project's test or check command failed. Diagnose the output and propose a minimal fix. Do not claim tests pass unless verified.\n\n" + lastTestOutput.slice(-16000);
   await requestProposal(task);
