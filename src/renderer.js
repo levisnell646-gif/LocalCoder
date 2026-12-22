@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
-let pendingProposalToken = null;\nlet lastTestOutput = "";
+let pendingProposalToken = null;
+let lastTestOutput = "";
 
 async function refreshRuntime() {
   $("runtime-label").textContent = "Checking Ollama…";
@@ -7,83 +8,185 @@ async function refreshRuntime() {
   $("runtime-dot").classList.toggle("online", status.connected);
   $("runtime-label").textContent = status.connected ? "Ollama connected" : "Ollama not running";
   $("runtime-detail").textContent = status.connected ? status.models.length + " local model(s) available" : "Start Ollama to connect";
-  const select = $("model-select"); select.replaceChildren();
+  const select = $("model-select");
+  select.replaceChildren();
   const models = status.models.length ? status.models : [""];
-  for (const model of models) { const option = document.createElement("option"); option.value = model; option.textContent = model || "No local model found"; select.append(option); }
+  for (const model of models) {
+    const option = document.createElement("option");
+    option.value = model;
+    option.textContent = model || "No local model found";
+    select.append(option);
+  }
 }
+
 async function openWorkspace() {
   try {
-    const workspace = await window.localcoder.chooseWorkspace(); if (!workspace) return;
-    $("workspace-name").textContent = workspace.name; $("top-workspace").textContent = workspace.name;
-    $("welcome").hidden = true; $("chat-panel").hidden = false; await renderTree(".");
+    const workspace = await window.localcoder.chooseWorkspace();
+    if (!workspace) return;
+    $("workspace-name").textContent = workspace.name;
+    $("top-workspace").textContent = workspace.name;
+    $("welcome").hidden = true;
+    $("chat-panel").hidden = false;
+    await renderTree(".");
   } catch (error) { alert(error.message); }
 }
+
 async function renderTree(path) {
-  const tree = $("file-tree"); tree.replaceChildren();
+  const tree = $("file-tree");
+  tree.replaceChildren();
   const entries = await window.localcoder.listWorkspace(path);
   for (const entry of entries) {
-    const item = document.createElement("div"); item.className = "tree-item";
+    const item = document.createElement("div");
+    item.className = "tree-item";
     item.style.paddingLeft = (8 + path.split("/").filter(Boolean).length * 12) + "px";
-    const icon = document.createElement("span"); icon.className = "tree-icon"; icon.textContent = entry.type === "directory" ? "▸" : "·";
-    item.append(icon, document.createTextNode(entry.name)); item.title = entry.name;
+    const icon = document.createElement("span");
+    icon.className = "tree-icon";
+    icon.textContent = entry.type === "directory" ? "▸" : "·";
+    item.append(icon, document.createTextNode(entry.name));
+    item.title = entry.name;
     item.addEventListener("click", async () => {
       const relative = path === "." ? entry.name : path + "/" + entry.name;
       if (entry.type === "directory") {
         const children = await window.localcoder.listWorkspace(relative);
         for (const child of children) {
-          const childItem = document.createElement("div"); childItem.className = "tree-item"; childItem.style.paddingLeft = "28px";
+          const childItem = document.createElement("div");
+          childItem.className = "tree-item";
+          childItem.style.paddingLeft = "28px";
           childItem.textContent = (child.type === "directory" ? "▸ " : "· ") + child.name;
-          childItem.addEventListener("click", async () => { if (child.type === "file") await showFile(relative + "/" + child.name); });
+          childItem.addEventListener("click", async () => {
+            if (child.type === "file") await showFile(relative + "/" + child.name);
+          });
           tree.insertBefore(childItem, item.nextSibling);
         }
       } else await showFile(relative);
-    }); tree.append(item);
+    });
+    tree.append(item);
   }
   if (!entries.length) tree.textContent = "This folder is empty.";
 }
+
 async function showFile(path) {
-  try { $("file-title").textContent = path; $("file-content").textContent = await window.localcoder.readFile(path); $("file-view").hidden = false; $("chat-panel").hidden = true; }
-  catch (error) { alert(error.message); }
+  try {
+    $("file-title").textContent = path;
+    $("file-content").textContent = await window.localcoder.readFile(path);
+    $("file-view").hidden = false;
+    $("chat-panel").hidden = true;
+  } catch (error) { alert(error.message); }
 }
+
 function addMessage(text, kind) {
-  const node = document.createElement("div"); node.className = kind === "user" ? "user-message" : "assistant-message";
+  const node = document.createElement("div");
+  node.className = kind === "user" ? "user-message" : "assistant-message";
   if (kind === "assistant") {
-    const avatar = document.createElement("span"); avatar.className = "message-avatar"; avatar.textContent = "L";
-    const body = document.createElement("div"); const title = document.createElement("strong"); title.textContent = "LocalCoder";
-    const content = document.createElement("p"); content.textContent = text; body.append(title, content); node.append(avatar, body);
+    const avatar = document.createElement("span");
+    avatar.className = "message-avatar";
+    avatar.textContent = "L";
+    const body = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = "LocalCoder";
+    const content = document.createElement("p");
+    content.textContent = text;
+    body.append(title, content);
+    node.append(avatar, body);
   } else node.textContent = text;
-  $("messages").append(node); node.scrollIntoView({ block: "end", behavior: "smooth" });
+  $("messages").append(node);
+  node.scrollIntoView({ block: "end", behavior: "smooth" });
 }
-async function requestProposal(message) {\n  const model = $("model-select").value;\n  if (!model) { addMessage("No local model is available. Install one with Ollama, then check the connection again.", "assistant"); return; }\n  if (pendingProposalToken) await discardProposal();\n  addMessage(message, "user");\n  $("send-button").disabled = true;\n  try {\n    const proposal = await window.localcoder.propose({ model, request: message });\n    if (!proposal.changes.length) addMessage(proposal.summary, "assistant");\n    else { addMessage("I prepared a proposal. Review every file below before approving it.", "assistant"); renderProposal(proposal); }\n  } catch (error) { addMessage("Agent error: " + error.message, "assistant"); }\n  finally { $("send-button").disabled = false; }\n}\nasync function runTests() {\n  $("run-tests").disabled = true; $("terminal-panel").hidden = false; $("terminal-status").textContent = "Running project checks…";\n  $("terminal-output").textContent = "Running npm test, then npm run check…"; $("fix-failure").hidden = true;\n  try {\n    const results = [];\n    for (const command of ["npm test", "npm run check"]) {\n      const result = await window.localcoder.runCommand(command);\n      results.push("$ " + command + "\\n" + result.output + "\\nExit code: " + result.code);\n      if (result.code !== 0) break;\n    }\n    lastTestOutput = results.join("\\n\\n");\n    $("terminal-output").textContent = lastTestOutput;\n    const passed = results.every(block => block.includes("Exit code: 0"));\n    $("terminal-status").textContent = passed ? "Checks passed" : "Checks failed";\n    $("fix-failure").hidden = passed;\n  } catch (error) {\n    lastTestOutput = error.message; $("terminal-output").textContent = lastTestOutput;\n    $("terminal-status").textContent = "Could not run checks"; $("fix-failure").hidden = false;\n  } finally { $("run-tests").disabled = false; }\n}\nfunction renderProposal(proposal) {
+
+async function discardProposal() {
+  if (pendingProposalToken) await window.localcoder.discardProposal(pendingProposalToken);
+  pendingProposalToken = null;
+  $("proposal-panel").hidden = true;
+}
+
+function renderProposal(proposal) {
   pendingProposalToken = proposal.token;
   $("proposal-panel").hidden = false;
   $("proposal-summary").textContent = proposal.summary;
   $("proposal-count").textContent = proposal.fileCount + " file(s)";
-  const plan = $("proposal-plan"); plan.replaceChildren();
-  for (const step of proposal.plan) { const item = document.createElement("li"); item.textContent = step; plan.append(item); }
-  const files = $("proposal-files"); files.replaceChildren();
+  const plan = $("proposal-plan");
+  plan.replaceChildren();
+  for (const step of proposal.plan) {
+    const item = document.createElement("li");
+    item.textContent = step;
+    plan.append(item);
+  }
+  const files = $("proposal-files");
+  files.replaceChildren();
   for (const change of proposal.changes) {
-    const section = document.createElement("section"); section.className = "proposal-file";
-    const heading = document.createElement("strong"); heading.textContent = change.path;
-    const preview = document.createElement("pre"); preview.textContent = change.content;
-    section.append(heading, preview); files.append(section);
+    const section = document.createElement("section");
+    section.className = "proposal-file";
+    const heading = document.createElement("strong");
+    heading.textContent = change.path;
+    const preview = document.createElement("pre");
+    preview.textContent = change.content;
+    section.append(heading, preview);
+    files.append(section);
   }
   $("proposal-panel").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
-async function discardProposal() {
-  if (pendingProposalToken) await window.localcoder.discardProposal(pendingProposalToken);
-  pendingProposalToken = null; $("proposal-panel").hidden = true;
+
+async function requestProposal(message) {
+  const model = $("model-select").value;
+  if (!model) {
+    addMessage("No local model is available. Install one with Ollama, then check the connection again.", "assistant");
+    return;
+  }
+  if (pendingProposalToken) await discardProposal();
+  addMessage(message, "user");
+  $("send-button").disabled = true;
+  try {
+    const proposal = await window.localcoder.propose({ model, request: message });
+    if (!proposal.changes.length) addMessage(proposal.summary, "assistant");
+    else {
+      addMessage("I prepared a proposal. Review every file below before approving it.", "assistant");
+      renderProposal(proposal);
+    }
+  } catch (error) { addMessage("Agent error: " + error.message, "assistant"); }
+  finally { $("send-button").disabled = false; }
 }
-$("choose-workspace").addEventListener("click", openWorkspace); $("welcome-open").addEventListener("click", openWorkspace);
+
+async function runTests() {
+  $("run-tests").disabled = true;
+  $("terminal-panel").hidden = false;
+  $("terminal-status").textContent = "Running project checks…";
+  $("terminal-output").textContent = "Running npm test, then npm run check…";
+  $("fix-failure").hidden = true;
+  try {
+    const results = [];
+    for (const command of ["npm test", "npm run check"]) {
+      const result = await window.localcoder.runCommand(command);
+      results.push("$ " + command + "\n" + result.output + "\nExit code: " + result.code);
+      if (result.code !== 0) break;
+    }
+    lastTestOutput = results.join("\n\n");
+    $("terminal-output").textContent = lastTestOutput;
+    const passed = results.length === 2 && results.every(block => block.includes("Exit code: 0"));
+    $("terminal-status").textContent = passed ? "Checks passed" : "Checks failed";
+    $("fix-failure").hidden = passed;
+  } catch (error) {
+    lastTestOutput = error.message;
+    $("terminal-output").textContent = lastTestOutput;
+    $("terminal-status").textContent = "Could not run checks";
+    $("fix-failure").hidden = false;
+  } finally { $("run-tests").disabled = false; }
+}
+
+$("choose-workspace").addEventListener("click", openWorkspace);
+$("welcome-open").addEventListener("click", openWorkspace);
 $("refresh-runtime").addEventListener("click", refreshRuntime);
-$("close-file").addEventListener("click", () => { $("file-view").hidden = true; $("chat-panel").hidden = false; });
+$("close-file").addEventListener("click", () => {
+  $("file-view").hidden = true;
+  $("chat-panel").hidden = false;
+});
 $("reject-proposal").addEventListener("click", discardProposal);
 $("approve-proposal").addEventListener("click", async () => {
   if (!pendingProposalToken) return;
   $("approve-proposal").disabled = true;
   try {
     const result = await window.localcoder.applyProposal(pendingProposalToken);
-    pendingProposalToken = null; $("proposal-panel").hidden = true;
+    pendingProposalToken = null;
+    $("proposal-panel").hidden = true;
     addMessage("Applied " + result.applied.length + " file change(s): " + result.applied.join(", "), "assistant");
     await renderTree(".");
   } catch (error) { addMessage("Could not apply proposal: " + error.message, "assistant"); }
