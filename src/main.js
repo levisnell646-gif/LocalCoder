@@ -88,9 +88,19 @@ ipcMain.handle("terminal:run", async (_event, command) => {
     const parts = command.split(" ");
     const child = spawn(parts[0], parts.slice(1), { cwd: insideWorkspace("."), shell: process.platform === "win32" && parts[0] === "npm", windowsHide: true });
     let output = "";
-    const collect = chunk => { output += chunk.toString(); if (output.length > 200000) child.kill(); };
-    child.stdout.on("data", collect); child.stderr.on("data", collect);
-    child.on("error", error => { clearTimeout(timeout); reject(error); });\n    child.on("close", code => { clearTimeout(timeout); resolve({ code, output }); });
+    let truncated = false;
+    const timeout = setTimeout(() => child.kill(), 180000);
+    const collect = chunk => {
+      if (output.length < 200000) output += chunk.toString().slice(0, 200000 - output.length);
+      else truncated = true;
+    };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.on("error", error => { clearTimeout(timeout); reject(error); });
+    child.on("close", code => {
+      clearTimeout(timeout);
+      resolve({ code, output: output + (truncated ? "\n[Output truncated]" : "") });
+    });
   });
 });
 
