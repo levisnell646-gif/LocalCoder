@@ -3,6 +3,7 @@ const TOOL_DEFINITIONS = [
   { name: "search_files", description: "Search text in supported source files inside the selected workspace.", input: { query: "non-empty string", path: "optional relative directory" }, risk: "read" },
   { name: "read_file", description: "Read a text file inside the selected workspace.", input: { path: "relative file path" }, risk: "read" },
   { name: "find_symbol", description: "Find function, class and type declarations in supported languages.", input: { query: "symbol name or fragment" }, risk: "read" },
+  { name: "find_references", description: "Find bounded textual references to a name or phrase across workspace source files. Results are textual matches, not semantic language-server references.", input: { query: "non-empty name or phrase", path: "optional relative directory" }, risk: "read" },
   { name: "inspect_imports", description: "Inspect imports and module references in project files.", input: { path: "optional relative file path" }, risk: "read" },
   { name: "discover_tests", description: "Find likely test files in the workspace.", input: {}, risk: "read" },
   { name: "read_project_config", description: "Read known project manifests and configuration files.", input: {}, risk: "read" },

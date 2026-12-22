@@ -126,7 +126,7 @@ class ToolExecutor {
         } catch {}
       }
       result = { query: args.query, matches, filesScanned: files.length };
-    } else if (name === "find_symbol" || name === "inspect_imports" || name === "discover_tests") {
+    } else if (name === "find_symbol" || name === "find_references" || name === "inspect_imports" || name === "discover_tests") {
       const files = await walkFiles(root);
       const indexedFiles = [];
       let totalBytes = 0;
@@ -145,6 +145,22 @@ class ToolExecutor {
         if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 200) throw new Error("A symbol search query is required.");
         const query = args.query.toLowerCase();
         result = index.flatMap(file => file.symbols).filter(symbol => symbol.name.toLowerCase().includes(query)).slice(0, 100);
+      } else if (name === "find_references") {
+        if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 200) throw new Error("A reference search query is required.");
+        const filesToSearch = typeof args.path === "string" ? indexedFiles.filter(file => file.path.startsWith(args.path.replace(/\\/g, "/"))) : indexedFiles;
+        const matches = [];
+        const needle = args.query.toLowerCase();
+        for (const file of filesToSearch) {
+          const lines = file.content.split(/\\r?\\n/);
+          for (let line = 0; line < lines.length; line += 1) {
+            if (lines[line].toLowerCase().includes(needle)) {
+              matches.push({ path: file.path, line: line + 1, text: lines[line].slice(0, 500) });
+              if (matches.length >= 100) break;
+            }
+          }
+          if (matches.length >= 100) break;
+        }
+        result = { query: args.query, matches, filesScanned: filesToSearch.length, truncated: matches.length >= 100, semantic: false };
       } else if (name === "inspect_imports") {
         result = index.filter(file => !args.path || file.path === args.path).map(file => ({ path: file.path, imports: file.imports }));
       } else {
