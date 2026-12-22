@@ -43,6 +43,28 @@ class AgentRuntime {
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
   }
 
+  async resume(taskId, options = {}) {
+    if (!this.taskStore) throw new Error("Task persistence is not configured.");
+    const snapshot = await this.taskStore.load(taskId);
+    const objective = snapshot.objective;
+    if (!objective || typeof objective.originalRequest !== "string") throw new Error("Saved task objective is invalid.");
+    const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests });
+    const orchestrator = new AgentOrchestrator({ model: this.model, executor });
+    const callerEvent = options.onEvent;
+    const result = await orchestrator.run(objective, {
+      ...options,
+      resumeSnapshot: snapshot,
+      onEvent: async event => {
+        try { await this.taskStore.save(event.task); }
+        catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
+        if (typeof callerEvent === "function") await callerEvent(event);
+      }
+    });
+    if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
+    if (result.task) await this.taskStore.save(result.task);
+    return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
+  }
+
   async stageProposal(proposal, plan) {
     const root = await fs.realpath(this.root);
     const snapshots = [];

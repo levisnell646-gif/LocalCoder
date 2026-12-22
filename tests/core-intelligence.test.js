@@ -206,3 +206,17 @@ test("orchestrator emits durable task snapshots during execution", async () => {
     assert.ok(events.some(event => event.type === "iteration" && event.task?.iteration === 1));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+
+test("task snapshots preserve conversation and can resume interrupted work", () => {
+  const task = new TaskState(objective());
+  task.conversation = [{ role: "user", content: "original request" }];
+  task.transition("investigating");
+  const restored = TaskState.restore(task.snapshot());
+  assert.equal(restored.id, task.id);
+  assert.deepEqual(restored.conversation, task.conversation);
+  assert.equal(restored.status, "investigating");
+  const completed = task.snapshot();
+  completed.status = "completed";
+  assert.throws(() => TaskState.restore(completed), /not resumable/);
+});

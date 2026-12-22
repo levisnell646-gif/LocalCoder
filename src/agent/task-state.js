@@ -22,6 +22,7 @@ class TaskState {
     this.updatedAt = this.createdAt;
     this.iteration = 0;
     this.cancelled = false;
+    this.conversation = [];
   }
 
   transition(status) {
@@ -52,12 +53,28 @@ class TaskState {
     this.transition("cancelled");
   }
 
+  static restore(snapshot) {
+    if (!snapshot || !snapshot.objective || !Array.isArray(snapshot.conversation) || !snapshot.conversation.length) {
+      throw new Error("This task has no resumable conversation checkpoint.");
+    }
+    if (["completed", "cancelled", "awaiting_approval"].includes(snapshot.status)) {
+      throw new Error("This task is not resumable in its current state.");
+    }
+    const task = new TaskState(snapshot.objective);
+    for (const key of ["id", "status", "plan", "observations", "actions", "proposedChanges", "testResults", "errors", "createdAt", "updatedAt", "iteration", "cancelled", "conversation"]) {
+      if (snapshot[key] !== undefined) task[key] = structuredClone(snapshot[key]);
+    }
+    task.transition("investigating");
+    return task;
+  }
+
   snapshot() {
     return structuredClone({
       id: this.id, objective: this.objective, status: this.status, plan: this.plan,
       observations: this.observations, actions: this.actions, proposedChanges: this.proposedChanges,
       testResults: this.testResults, errors: this.errors, iteration: this.iteration,
-      createdAt: this.createdAt, updatedAt: this.updatedAt, cancelled: this.cancelled
+      createdAt: this.createdAt, updatedAt: this.updatedAt, cancelled: this.cancelled,
+      conversation: this.conversation
     });
   }
 }

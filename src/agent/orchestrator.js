@@ -40,15 +40,16 @@ class AgentOrchestrator {
     return true;
   }
 
-  async run(objective, { onEvent = () => {} } = {}) {
+  async run(objective, { onEvent = () => {}, resumeSnapshot = null } = {}) {
     assertObjectivePreserved(objective);
     if (objective.status === "needs_clarification") return { status: "needs_clarification", objective, questions: objective.ambiguities };
-    const task = new TaskState(objective);
+    const task = resumeSnapshot ? TaskState.restore(resumeSnapshot) : new TaskState(objective);
+    if (task.objective.originalRequest !== objective.originalRequest) throw new Error("Resume objective does not match the saved task.");
     this.executor.taskState = task;
     this.activeTasks.set(task.id, task);
-    task.plan = validatePlan(createInitialPlan(objective), objective);
+    task.plan = task.plan.length ? validatePlan(task.plan, objective) : validatePlan(createInitialPlan(objective), objective);
     task.transition("investigating");
-    const messages = [{ role: "user", content: JSON.stringify({
+    const messages = task.conversation.length ? structuredClone(task.conversation) : [{ role: "user", content: JSON.stringify({
       originalRequest: objective.originalRequest,
       canonicalObjective: objective.canonicalObjective,
       requirements: objective.requirements,
@@ -58,6 +59,10 @@ class AgentOrchestrator {
       plan: task.plan,
       instruction: "Investigate the project, ground all conclusions in tool evidence, use tools as needed, submit code only through propose_changes, and finish with criterion-by-criterion evidence. Do not claim completion without verification."
     }) }];
+    task.conversation = structuredClone(messages);
+    if (resumeSnapshot?.proposedChanges?.length) {
+      this.executor.proposal = { summary: "Resumed staged proposal", changes: structuredClone(resumeSnapshot.proposedChanges) };
+    }
     const recentCalls = new Map();
     let consecutiveErrors = 0;
     const emit = async event => {
@@ -80,6 +85,8 @@ class AgentOrchestrator {
           consecutiveErrors += 1;
           if (consecutiveErrors >= MAX_CONSECUTIVE_MODEL_ERRORS) throw error;
           messages.push({ role: "user", content: "Your previous response was invalid: " + error.message + ". Return one valid tool_call or final JSON object." });
+          task.conversation = structuredClone(messages);
+          await emit({ type: "checkpoint" });
           continue;
         }
         if (decision.type === "tool_call") {
@@ -90,6 +97,8 @@ class AgentOrchestrator {
             const result = { error: "Repeated identical tool call blocked after two attempts." };
             messages.push({ role: "assistant", content: JSON.stringify(decision) }, { role: "user", content: JSON.stringify({ toolResult: result }) });
             task.recordAction({ type: "blocked_tool", tool: decision.tool, arguments: decision.arguments, success: false });
+            task.conversation = structuredClone(messages);
+            await emit({ type: "checkpoint" });
             continue;
           }
           await emit({ type: "tool_start", tool: decision.tool, iteration: task.iteration });
@@ -113,6 +122,8 @@ class AgentOrchestrator {
             { role: "assistant", content: JSON.stringify(decision) },
             { role: "user", content: JSON.stringify({ toolResult: { tool: decision.tool, result } }) }
           );
+          task.conversation = structuredClone(messages);
+          await emit({ type: "checkpoint" });
           continue;
         }
         const evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
