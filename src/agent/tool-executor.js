@@ -72,7 +72,7 @@ function runFixedCommand(root, command, timeoutMs = 120000, signal) {
     child.on("close", code => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
-      resolve({ command, exitCode: code, passed: !signal?.aborted && code === 0, output: output + (signal?.aborted ? "\\nCommand cancelled." : "") });
+      resolve({ command, exitCode: code, passed: !signal?.aborted && code === 0, output: output + (signal?.aborted ? "\nCommand cancelled." : "") });
     });
   });
 }
