@@ -404,3 +404,29 @@ test("process-tree termination handles missing child processes without throwing"
   assert.doesNotThrow(() => terminateProcessTree(null));
   assert.doesNotThrow(() => terminateProcessTree({}));
 });
+
+test("runtime can cancel while the objective is still being analyzed", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-objective-cancel-"));
+  try {
+    const { AgentRuntime } = require("../src/agent/agent-runtime");
+    const runtime = new AgentRuntime({
+      root,
+      modelAdapter: {
+        async analyzeObjective(_draft, { signal }) {
+          return new Promise((resolve, reject) => {
+            if (signal.aborted) return reject(new Error("aborted"));
+            signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+          });
+        }
+      }
+    });
+    const result = await runtime.run("Add a safe test helper.", {
+      onEvent: event => {
+        if (event.type === "objective_analysis") assert.equal(runtime.cancel(event.task.id), true);
+      }
+    });
+    assert.equal(result.status, "cancelled");
+    assert.equal(result.task.status, "cancelled");
+    assert.deepEqual(result.task.conversation, []);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
