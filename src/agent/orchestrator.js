@@ -130,7 +130,25 @@ class AgentOrchestrator {
         const evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
         const proposal = this.executor.proposal;
         const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations);
-        const status = verification.complete ? (proposal ? "awaiting_approval" : "completed") : "partially_completed";
+        if (!verification.complete) {
+          task.recordObservation({ type: "verification_feedback", summary: decision.summary, evidence, verification });
+          messages.push(
+            { role: "assistant", content: JSON.stringify(decision) },
+            { role: "user", content: JSON.stringify({
+              verificationFeedback: {
+                criteria: verification.criteria,
+                testsFailed: verification.testsFailed,
+                latestTestResults: task.testResults
+              },
+              instruction: "Your final response was premature. Do not stop. Continue investigating, make the requested changes through the proposal tools, run the required validation, and then provide exact evidence for every acceptance criterion. A directory listing or an unverified claim is not sufficient."
+            }) }
+          );
+          task.conversation = structuredClone(messages);
+          await emit({ type: "verification_incomplete", iteration: task.iteration, criteria: verification.criteria });
+          await emit({ type: "checkpoint" });
+          continue;
+        }
+        const status = proposal ? "awaiting_approval" : "completed";
         task.transition(status);
         task.recordObservation({ type: "final_summary", summary: decision.summary, evidence, verification });
         return { status, summary: decision.summary, evidence, verification, proposal, task: task.snapshot() };

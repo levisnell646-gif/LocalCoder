@@ -83,6 +83,47 @@ test("orchestrator completes a tool loop and returns an approval-gated proposal"
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("orchestrator continues after a premature final response with unverified criteria", async () => {
+  const taskObjective = objective();
+  const decisions = [
+    {
+      type: "final",
+      summary: "I have only listed the project files.",
+      acceptanceEvidence: taskObjective.acceptanceCriteria.map(item => ({
+        criterionId: item.id, status: "unverified", evidence: "Not inspected."
+      }))
+    },
+    { type: "tool_call", tool: "read_file", arguments: { path: "src/greeting.js" } },
+    {
+      type: "final",
+      summary: "The requested greeting helper and tests are verified.",
+      acceptanceEvidence: [
+        { criterionId: "AC-1", status: "passed", evidence: "module.exports = greet;" },
+        { criterionId: "AC-2", status: "passed", evidence: "assert.equal(greet('A'), 'Hello, A!')" }
+      ]
+    }
+  ];
+  const executor = {
+    proposal: null,
+    async execute(tool, args) {
+      assert.equal(tool, "read_file");
+      assert.equal(args.path, "src/greeting.js");
+      const result = { content: "module.exports = greet;\\nassert.equal(greet('A'), 'Hello, A!');" };
+      this.taskState.recordObservation({ type: "tool_result", tool, result });
+      return result;
+    }
+  };
+  let calls = 0;
+  const orchestrator = new AgentOrchestrator({
+    model: { async respond() { calls += 1; return decisions.shift(); } },
+    executor
+  });
+  const result = await orchestrator.run(taskObjective);
+  assert.equal(calls, 3);
+  assert.equal(result.status, "completed");
+  assert.ok(result.task.observations.some(item => item.type === "verification_feedback"));
+});
+
 test("acceptance verifier never marks missing evidence as passed", () => {
   const task = objective();
   const result = verifyAcceptanceEvidence(task, [{ criterionId: "AC-1", status: "passed", evidence: "File inspected" }], []);

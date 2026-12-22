@@ -116,17 +116,29 @@ try {
 
   const utilityPath = path.join(workspace, "src/agent/text-utils.js");
   const objectivePath = path.join(workspace, "src/agent/objective-engine.js");
+  const checks = [];
+  let utilityModule = null;
   try {
-    const utility = require(utilityPath);
-    const { normalizeWhitespace } = utility;
-    const checks = [];
-    checks.push(["ordinary", normalizeWhitespace("hello world") === "hello world"]);
-    checks.push(["repeated whitespace", normalizeWhitespace("  hello   world  ") === "hello world"]);
-    checks.push(["tabs and newlines", normalizeWhitespace("hello\t\n  world\r\nagain") === "hello world again"]);
-    checks.push(["empty", normalizeWhitespace("") === ""]);
+    await fs.access(utilityPath);
+    utilityModule = require(utilityPath);
+    checks.push(["utility file created", true]);
+  } catch (error) {
+    checks.push(["utility file created", false]);
+    report.acceptance.utilityModuleError = error.message;
+  }
+  if (utilityModule) {
+    const { normalizeWhitespace } = utilityModule;
+    checks.push(["ordinary", typeof normalizeWhitespace === "function" && normalizeWhitespace("hello world") === "hello world"]);
+    checks.push(["repeated whitespace", typeof normalizeWhitespace === "function" && normalizeWhitespace("  hello   world  ") === "hello world"]);
+    checks.push(["tabs and newlines", typeof normalizeWhitespace === "function" && normalizeWhitespace("hello\t\n  world\r\nagain") === "hello world again"]);
+    checks.push(["empty", typeof normalizeWhitespace === "function" && normalizeWhitespace("") === ""]);
     let invalidThrows = false;
     try { normalizeWhitespace(42); } catch (error) { invalidThrows = error instanceof TypeError; }
     checks.push(["invalid input TypeError", invalidThrows]);
+  } else {
+    for (const name of ["ordinary", "repeated whitespace", "tabs and newlines", "empty", "invalid input TypeError"]) checks.push([name, false]);
+  }
+  try {
     const objectiveModule = require(objectivePath);
     const original = "  Preserve this exact request.\n  ";
     const draft = objectiveModule.createObjectiveDraft(original);
@@ -137,10 +149,12 @@ try {
     });
     checks.push(["canonical objective normalized", established.canonicalObjective === "Add a feature safely."]);
     checks.push(["original request unchanged", established.originalRequest === original]);
-    report.acceptance = Object.fromEntries(checks.map(([name, passed]) => [name, passed]));
   } catch (error) {
-    report.acceptance.error = error.message;
+    checks.push(["canonical objective normalized", false]);
+    checks.push(["original request unchanged", false]);
+    report.acceptance.objectiveModuleError = error.message;
   }
+  Object.assign(report.acceptance, Object.fromEntries(checks.map(([name, passed]) => [name, passed])));
 
   report.tests.final = {};
   for (const [name, args] of Object.entries({ npmTest: ["test"], npmCheck: ["run", "check"] })) {
@@ -164,9 +178,14 @@ try {
   console.log(JSON.stringify({
     status: report.agent?.status,
     model,
+    summary: report.agent?.summary,
+    iterations: report.agent?.iterations,
+    taskErrors: report.agent?.taskErrors,
+    events: report.agent?.events,
     proposalFiles: report.proposal?.files || [],
+    changedFiles: report.changedFiles,
     acceptance: report.acceptance,
-    tests: report.tests.final,
+    tests: Object.fromEntries(Object.entries(report.tests.final).map(([key, value]) => [key, { passed: value.passed, status: value.status, error: value.error }])),
     report: "benchmark-results/task-1-report.json"
   }, null, 2));
 
