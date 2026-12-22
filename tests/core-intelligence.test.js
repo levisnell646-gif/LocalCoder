@@ -363,3 +363,15 @@ test("relevant test selection prefers resolved imports and falls back to full di
   assert.deepEqual(fallback.files, ["tests/service.test.js", "tests/other.test.js"]);
   assert.equal(fallback.fallbackToAllTests, true);
 });
+
+test("relevant test selection follows transitive local imports", () => {
+  const files = [
+    { path: "src/service.js", content: "module.exports = 1;" },
+    { path: "src/main.js", content: 'require("./service");' },
+    { path: "tests/main.test.js", content: 'require("../src/main");' }
+  ];
+  const selected = selectRelevantTests(files, ["src/service.js"]);
+  assert.deepEqual(selected.files, ["tests/main.test.js"]);
+  assert.deepEqual(selected.reasons[0].relatedFiles, ["src/service.js"]);
+  assert.equal(selected.reasons[0].method, "resolved-import-graph");
+});

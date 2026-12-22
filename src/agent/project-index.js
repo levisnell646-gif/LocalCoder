@@ -114,15 +114,26 @@ function selectRelevantTests(files, changedPaths) {
   const reasons = [];
   for (const file of files.filter(item => isTestFile(item.path))) {
     const testPath = file.path.split(String.fromCharCode(92)).join("/");
-    const direct = graph.edges.filter(edge => edge.from === testPath && normalizedChanges.has(edge.to));
+    const queue = [testPath];
+    const visited = new Set();
+    const related = new Set();
+    while (queue.length && visited.size < 500) {
+      const current = queue.shift();
+      if (visited.has(current)) continue;
+      visited.add(current);
+      for (const edge of graph.edges.filter(item => item.from === current)) {
+        if (normalizedChanges.has(edge.to)) related.add(edge.to);
+        if (!visited.has(edge.to)) queue.push(edge.to);
+      }
+    }
     const stems = [...normalizedChanges].filter(changed => {
       const base = path.posix.basename(changed).split(".").slice(0, -1).join(".").toLowerCase();
       const testBase = path.posix.basename(testPath).toLowerCase();
       return base.length > 2 && testBase.includes(base);
     });
-    if (direct.length || stems.length) {
+    if (related.size || stems.length) {
       selected.push(testPath);
-      reasons.push({ path: testPath, relatedFiles: [...new Set([...direct.map(edge => edge.to), ...stems])], method: direct.length ? "resolved-import" : "filename-heuristic" });
+      reasons.push({ path: testPath, relatedFiles: [...new Set([...related, ...stems])], method: related.size ? "resolved-import-graph" : "filename-heuristic" });
     }
   }
   const fallback = selected.length === 0;
