@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { validateRelativePath, validateProposal, extractJson, buildPrompt } = require("../src/agent/agent-engine");
+const { validateRelativePath, validateProposal, extractJson, buildPrompt, collectWorkspaceContext } = require("../src/agent/agent-engine");
 
 test("accepts normal relative workspace paths", () => {
   assert.equal(validateRelativePath("src/utils/file.js"), require("node:path").join("src", "utils", "file.js"));
@@ -65,5 +65,39 @@ test("agent refuses to apply a proposal when a file changed after review", async
     });
     await assert.rejects(engine.apply("stale-token"), /File changed since proposal was generated/);
     assert.equal(await fs.readFile(path.join(root, "target.js"), "utf8"), "user edit");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("workspace context selects task-relevant files beyond the first alphabetical entries", async () => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-context-"));
+  try {
+    await fs.mkdir(path.join(root, "a"), { recursive: true });
+    await fs.mkdir(path.join(root, "z", "deep"), { recursive: true });
+    for (let index = 0; index < 20; index += 1) {
+      await fs.writeFile(path.join(root, "a", "file-" + String(index).padStart(2, "0") + ".js"), "module.exports = " + index + ";");
+    }
+    await fs.writeFile(path.join(root, "z", "deep", "authentication.js"), "module.exports = 'authentication';");
+    const context = await collectWorkspaceContext(root, "fix authentication");
+    assert.ok(context.some(file => file.path === "z/deep/authentication.js"));
+    assert.equal(context.length, 16);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("workspace context ignores dependency and hidden directories", async () => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-ignore-"));
+  try {
+    await fs.mkdir(path.join(root, "node_modules", "pkg"), { recursive: true });
+    await fs.mkdir(path.join(root, ".private"), { recursive: true });
+    await fs.writeFile(path.join(root, "node_modules", "pkg", "hidden.js"), "bad");
+    await fs.writeFile(path.join(root, ".private", "secret.js"), "bad");
+    await fs.writeFile(path.join(root, "visible.js"), "good");
+    const context = await collectWorkspaceContext(root, "visible");
+    assert.deepEqual(context.map(file => file.path), ["visible.js"]);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

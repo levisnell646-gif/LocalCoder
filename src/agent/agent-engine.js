@@ -31,31 +31,72 @@ async function resolveExistingFile(root, relativePath) {
   return { absolute: real, content: await fs.readFile(real, "utf8") };
 }
 
-async function collectWorkspaceContext(root) {
-  const results = [];
-  let totalBytes = 0;
-  const ignored = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", "vendor"]);
+const SOURCE_FILE_PATTERN = /\.(js|cjs|mjs|ts|tsx|jsx|json|md|html|css|py|rs|go|java|cs|txt|yml|yaml|toml|sh|ps1)$/i;
+const IGNORED_DIRECTORIES = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", "vendor", "target", "venv", ".venv"]);
+const MAX_DISCOVERED_FILES = 3000;
+const MAX_DISCOVERED_DIRECTORIES = 500;
+
+function requestTerms(request) {
+  return [...new Set(String(request || "").toLowerCase().match(/[a-z0-9_./-]{2,}/g) || [])]
+    .filter(term => !["the", "and", "for", "with", "that", "this", "from", "into", "file", "code"].includes(term));
+}
+
+function scoreWorkspaceFile(filePath, terms) {
+  const normalized = filePath.toLowerCase();
+  const basename = path.basename(normalized);
+  let score = 0;
+  for (const term of terms) {
+    if (basename === term || basename === term + ".js" || basename === term + ".ts") score += 14;
+    if (basename.includes(term)) score += 7;
+    if (normalized.split(/[\\/]/).some(part => part === term)) score += 5;
+    else if (normalized.includes(term)) score += 2;
+  }
+  if (/(^|\/)(package\.json|tsconfig\.json|pyproject\.toml|cargo\.toml|readme\.md)$/.test(normalized)) score += 2;
+  return score;
+}
+
+async function discoverWorkspaceFiles(root) {
+  const files = [];
   const queue = [{ absolute: root, relative: "" }];
-  while (queue.length && results.length < MAX_CONTEXT_FILES && totalBytes < MAX_CONTEXT_BYTES) {
+  let visitedDirectories = 0;
+  while (queue.length && files.length < MAX_DISCOVERED_FILES && visitedDirectories < MAX_DISCOVERED_DIRECTORIES) {
     const current = queue.shift();
+    visitedDirectories += 1;
     let entries;
     try { entries = await fs.readdir(current.absolute, { withFileTypes: true }); } catch { continue; }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (ignored.has(entry.name) || entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith(".") || IGNORED_DIRECTORIES.has(entry.name)) continue;
       const absolute = path.join(current.absolute, entry.name);
       const relative = current.relative ? current.relative + "/" + entry.name : entry.name;
-      if (entry.isDirectory()) { queue.push({ absolute, relative }); continue; }
-      if (!entry.isFile() || !/\.(js|cjs|mjs|ts|tsx|jsx|json|md|html|css|py|rs|go|java|cs|txt|yml|yaml|toml|sh|ps1)$/.test(entry.name)) continue;
-      try {
-        const stat = await fs.stat(absolute);
-        if (stat.size > MAX_FILE_BYTES || totalBytes + stat.size > MAX_CONTEXT_BYTES) continue;
-        const content = await fs.readFile(absolute, "utf8");
-        results.push({ path: relative, content });
-        totalBytes += Buffer.byteLength(content);
-        if (results.length >= MAX_CONTEXT_FILES || totalBytes >= MAX_CONTEXT_BYTES) break;
-      } catch {}
+      if (entry.isDirectory()) queue.push({ absolute, relative });
+      else if (entry.isFile() && SOURCE_FILE_PATTERN.test(entry.name)) files.push({ absolute, path: relative });
+      if (files.length >= MAX_DISCOVERED_FILES) break;
     }
+  }
+  return { files, visitedDirectories, truncated: queue.length > 0 || files.length >= MAX_DISCOVERED_FILES };
+}
+
+async function collectWorkspaceContext(root, request = "") {
+  const discovered = await discoverWorkspaceFiles(root);
+  const terms = requestTerms(request);
+  const candidates = discovered.files
+    .map(file => ({ ...file, score: scoreWorkspaceFile(file.path, terms) }))
+    .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+  const results = [];
+  let totalBytes = 0;
+  for (const candidate of candidates) {
+    if (results.length >= MAX_CONTEXT_FILES || totalBytes >= MAX_CONTEXT_BYTES) break;
+    try {
+      const real = await fs.realpath(candidate.absolute);
+      const relative = path.relative(root, real);
+      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) continue;
+      const stat = await fs.stat(real);
+      if (!stat.isFile() || stat.size > MAX_FILE_BYTES || totalBytes + stat.size > MAX_CONTEXT_BYTES) continue;
+      const content = await fs.readFile(real, "utf8");
+      results.push({ path: candidate.path, content, relevance: candidate.score });
+      totalBytes += Buffer.byteLength(content);
+    } catch {}
   }
   return results;
 }
@@ -112,7 +153,7 @@ class AgentEngine {
     if (typeof model !== "string" || !model.trim()) throw new Error("Select a local model first.");
     if (typeof request !== "string" || !request.trim() || request.length > 8000) throw new Error("Enter a task under 8,000 characters.");
     const realRoot = await fs.realpath(root);
-    const files = await collectWorkspaceContext(realRoot);
+    const files = await collectWorkspaceContext(realRoot, request);
     if (!files.length) throw new Error("I couldn't find readable source files in this workspace.");
     const prompt = buildPrompt(request, files);
     const response = await fetch("http://127.0.0.1:11434/api/chat", {
@@ -218,4 +259,4 @@ class AgentEngine {
   }
 }
 
-module.exports = { AgentEngine, validateRelativePath, validateProposal, extractJson, buildPrompt, collectWorkspaceContext };
+module.exports = { AgentEngine, validateRelativePath, validateProposal, extractJson, buildPrompt, collectWorkspaceContext, discoverWorkspaceFiles, requestTerms, scoreWorkspaceFile };
