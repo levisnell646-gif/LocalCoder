@@ -137,14 +137,17 @@ class AgentEngine {
       const realParent = await fs.realpath(parent);
       const parentRelative = path.relative(realRoot, realParent);
       if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Proposed file parent escapes the workspace.");
-      let originalHash = null;\n      let originalContent = null;
+      let originalHash = null;
+      let originalContent = null;
       try {
         const realExisting = await fs.realpath(absolute);
         const existingRelative = path.relative(realRoot, realExisting);
         if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("Existing file symlink escapes the workspace.");
         const stat = await fs.stat(realExisting);
         if (!stat.isFile() || stat.size > MAX_PROPOSED_FILE_BYTES) throw new Error("Existing file is too large to safely replace.");
-        const originalBuffer = await fs.readFile(realExisting);\n        originalHash = crypto.createHash("sha256").update(originalBuffer).digest("hex");\n        originalContent = originalBuffer.toString("utf8");
+        const originalBuffer = await fs.readFile(realExisting);
+        originalHash = crypto.createHash("sha256").update(originalBuffer).digest("hex");
+        originalContent = originalBuffer.toString("utf8");
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
