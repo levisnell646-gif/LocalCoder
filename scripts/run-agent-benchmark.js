@@ -1,3 +1,4 @@
+async function main() {
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
@@ -182,3 +183,9 @@ try {
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }
+}
+
+main().catch(error => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
