@@ -158,7 +158,7 @@ test("targeted edit proposals require exact matches and never write files", asyn
     assert.match(await fs.readFile(path.join(target, "app.js"), "utf8"), /'hello'/);
     await assert.rejects(executor.execute("propose_edits", {
       summary: "Ambiguous edit.",
-      changes: [{ path: "src/app.js", edits: [{ find: "const", replace: "let" }] }]
+      changes: [{ path: "src/app.js", edits: [{ find: "greeting", replace: "salutation" }] }]
     }), /expected 1 occurrence/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

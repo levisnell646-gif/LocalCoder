@@ -1,4 +1,5 @@
 const fs = require("node:fs/promises");
+const fsSync = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
@@ -161,6 +162,8 @@ class ToolExecutor {
       const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-validation-"));
       try {
         await fs.cp(root, sandbox, { recursive: true, force: false, filter: source => {
+          try { if (fsSync.lstatSync(source).isSymbolicLink()) return false; }
+          catch { return false; }
           const relative = path.relative(root, source).split(path.sep);
           return !relative.some(part => part === ".git" || part === "node_modules" || IGNORED.has(part));
         }});
