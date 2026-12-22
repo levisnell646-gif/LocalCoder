@@ -83,6 +83,17 @@ ipcMain.handle("agent:run", async (_event, payload) => {
   return runtime.run(payload.request);
 });
 
+ipcMain.handle("agent:resume", async (_event, payload) => {
+  if (!workspaceRoot) throw new Error("Choose a workspace first.");
+  if (!payload || typeof payload.model !== "string" || typeof payload.taskId !== "string") throw new Error("A model and saved task ID are required.");
+  const runtime = new AgentRuntime({
+    root: workspaceRoot, model: payload.model,
+    taskDirectory: path.join(app.getPath("userData"), "tasks"),
+    allowTests: payload.allowTests === true, proposalEngine: agentEngine
+  });
+  return runtime.resume(payload.taskId);
+});
+
 ipcMain.handle("agent:propose", async (_event, payload) => {
   if (!workspaceRoot) throw new Error("Choose a workspace first.");
   return agentEngine.propose({ root: workspaceRoot, model: payload?.model, request: payload?.request });

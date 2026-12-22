@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("localcoder", {
   chat: payload => ipcRenderer.invoke("ollama:chat", payload),
   propose: payload => ipcRenderer.invoke("agent:propose", payload),
   runAgent: payload => ipcRenderer.invoke("agent:run", payload),
+  resumeAgent: payload => ipcRenderer.invoke("agent:resume", payload),
   applyProposal: token => ipcRenderer.invoke("agent:apply", token),
   discardProposal: token => ipcRenderer.invoke("agent:discard", token),
   runCommand: command => ipcRenderer.invoke("terminal:run", command)

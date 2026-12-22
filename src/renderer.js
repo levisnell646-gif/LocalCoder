@@ -1,6 +1,33 @@
 const $ = id => document.getElementById(id);
 let pendingProposalToken = null;
 let lastTestOutput = "";
+let resumableTaskId = null;
+
+function updateResumeControl(task) {
+  if (!task?.id || !["failed", "partially_completed", "investigating", "testing", "recovering", "executing"].includes(task.status)) return;
+  resumableTaskId = task.id;
+  $("resume-agent").hidden = false;
+  $("resume-agent").title = "Resume task " + task.id;
+}
+
+async function resumeAgent() {
+  const model = $("model-select").value;
+  if (!model || !resumableTaskId) return;
+  $("resume-agent").disabled = true;
+  $("run-agent").disabled = true;
+  try {
+    const result = await window.localcoder.resumeAgent({ model, taskId: resumableTaskId, allowTests: $("allow-agent-tests").checked });
+    updateResumeControl(result.task);
+    if (result.reviewProposal) renderProposal(result.reviewProposal);
+    addMessage((result.summary || "Resumed task stopped with status: " + result.status) +
+      (result.error ? "\\nError: " + result.error : "") + "\\nStatus: " + result.status, "assistant");
+    if (["completed", "awaiting_approval"].includes(result.status)) {
+      resumableTaskId = null;
+      $("resume-agent").hidden = true;
+    }
+  } catch (error) { addMessage("Could not resume task: " + error.message, "assistant"); }
+  finally { $("resume-agent").disabled = false; $("run-agent").disabled = false; }
+}
 
 async function refreshRuntime() {
   $("runtime-label").textContent = "Checking Ollama…";
@@ -173,6 +200,7 @@ async function runAgent() {
   $("send-button").disabled = true;
   try {
     const result = await window.localcoder.runAgent({ model, request: message, allowTests: $("allow-agent-tests").checked });
+    updateResumeControl(result.task);
     if (result.reviewProposal) {
       addMessage(result.summary || "The agent prepared changes for review. Nothing has been written.", "assistant");
       renderProposal(result.reviewProposal);
@@ -246,6 +274,7 @@ $("chat-form").addEventListener("submit", async event => {
 });
 $("run-tests").addEventListener("click", runTests);
 $("run-agent").addEventListener("click", runAgent);
+$("resume-agent").addEventListener("click", resumeAgent);
 $("fix-failure").addEventListener("click", async () => {
   const task = "The project's test or check command failed. Diagnose the output and propose a minimal fix. Do not claim tests pass unless verified.\n\n" + lastTestOutput.slice(-16000);
   await requestProposal(task);
