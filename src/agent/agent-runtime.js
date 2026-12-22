@@ -37,7 +37,11 @@ class AgentRuntime {
     try {
       objective = await this.model.analyzeObjective(draft, { signal: controller.signal });
     } catch (error) {
-      if (controller.signal.aborted) return { status: "cancelled", task: { id: draft.id, status: "cancelled", objective: draft, conversation: [] } };
+      if (controller.signal.aborted) {
+        const task = { id: draft.id, status: "cancelled", objective: draft, conversation: [] };
+        if (typeof callerEvent === "function") await callerEvent({ type: "task_cancelled", task });
+        return { status: "cancelled", task };
+      }
       throw error;
     }
     if (objective.status === "needs_clarification") {
