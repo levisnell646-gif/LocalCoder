@@ -420,11 +420,14 @@ test("runtime can cancel while the objective is still being analyzed", async () 
         }
       }
     });
+    const events = [];
     const result = await runtime.run("Add a safe test helper.", {
       onEvent: event => {
+        events.push(event);
         if (event.type === "objective_analysis") assert.equal(runtime.cancel(event.task.id), true);
       }
     });
+    assert.ok(events.some(event => event.type === "task_cancelled"));
     assert.equal(result.status, "cancelled");
     assert.equal(result.task.status, "cancelled");
     assert.deepEqual(result.task.conversation, []);
