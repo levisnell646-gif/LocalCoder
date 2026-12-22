@@ -153,6 +153,39 @@ class ToolExecutor {
       if (!["npm test", "npm run check"].includes(args.command)) throw new Error("Only npm test and npm run check are permitted.");
       result = await runFixedCommand(root, args.command);
       if (this.taskState) this.taskState.testResults.push(result);
+    } else if (name === "propose_edits") {
+      if (!args || typeof args.summary !== "string" || !args.summary.trim() || !Array.isArray(args.changes) || !args.changes.length || args.changes.length > 8) {
+        throw new Error("An edit proposal needs a summary and between 1 and 8 files.");
+      }
+      const seen = new Set();
+      const changes = [];
+      for (const change of args.changes) {
+        if (!change || typeof change.path !== "string" || !Array.isArray(change.edits) || !change.edits.length || change.edits.length > 30) {
+          throw new Error("Each edited file needs a path and between 1 and 30 targeted edits.");
+        }
+        const safe = validateRelativePath(change.path);
+        if (seen.has(safe.toLowerCase())) throw new Error("Duplicate proposed path.");
+        seen.add(safe.toLowerCase());
+        const absolute = await resolveInside(root, safe);
+        const stat = await fs.stat(absolute);
+        if (!stat.isFile() || stat.size > MAX_READ_BYTES) throw new Error("Targeted edits require an existing regular file under 80 KB.");
+        let content = await fs.readFile(absolute, "utf8");
+        for (const edit of change.edits) {
+          if (!edit || typeof edit.find !== "string" || !edit.find.length || typeof edit.replace !== "string") {
+            throw new Error("Every targeted edit needs non-empty find text and replacement text.");
+          }
+          const occurrences = content.split(edit.find).length - 1;
+          const expected = edit.expectedOccurrences === undefined ? 1 : edit.expectedOccurrences;
+          if (!Number.isInteger(expected) || expected < 1 || expected > 20 || occurrences !== expected) {
+            throw new Error("Targeted edit for " + safe + " expected " + expected + " occurrence(s), found " + occurrences + ".");
+          }
+          content = content.split(edit.find).join(edit.replace);
+        }
+        if (Buffer.byteLength(content) > 120000) throw new Error("A proposed file exceeds 120 KB.");
+        changes.push({ path: safe, content });
+      }
+      this.proposal = { summary: args.summary.trim(), changes, editMode: "targeted" };
+      result = { stagedForHumanReview: true, editMode: "targeted", files: changes.map(item => item.path), note: "Exact-match edits were composed into proposed file contents. No files were written; human approval is required." };
     } else if (name === "propose_changes") {
       if (!args || typeof args.summary !== "string" || !args.summary.trim() || !Array.isArray(args.changes) || !args.changes.length || args.changes.length > 8) {
         throw new Error("A proposal needs a summary and between 1 and 8 changes.");

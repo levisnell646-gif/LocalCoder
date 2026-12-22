@@ -9,6 +9,7 @@ const TOOL_DEFINITIONS = [
   { name: "git_status", description: "Read git status using a fixed safe command.", input: {}, risk: "read" },
   { name: "git_diff", description: "Read the current unstaged diff using a fixed safe command.", input: {}, risk: "read" },
   { name: "run_tests", description: "Run only the project's approved npm test or npm run check command.", input: { command: "npm test | npm run check" }, risk: "execute-approved" },
+  { name: "propose_edits", description: "Stage precise text edits against existing files. Every find string must match exactly once unless expectedOccurrences is supplied. This does not write files.", input: { summary: "string", changes: "array of {path, edits: [{find, replace, expectedOccurrences?}]}" }, risk: "proposal" },
   { name: "propose_changes", description: "Submit complete proposed file contents for review. This does not write files.", input: { summary: "string", changes: "array of {path, content}" }, risk: "proposal" }
 ];
 

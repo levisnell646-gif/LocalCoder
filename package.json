@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js && node --check src/agent/agent-engine.js && node --check src/agent/objective-engine.js && node --check src/agent/task-state.js && node --check src/agent/planner.js && node --check src/agent/tool-registry.js && node --check src/agent/tool-executor.js && node --check src/agent/ollama-model.js && node --check src/agent/orchestrator.js && node --check src/agent/acceptance-verifier.js && node --check src/agent/task-store.js && node --check src/agent/agent-runtime.js && node --check src/agent/project-index.js"
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js && node --check src/agent/agent-engine.js && node --check src/agent/objective-engine.js && node --check src/agent/task-state.js && node --check src/agent/planner.js && node --check src/agent/tool-registry.js && node --check src/agent/tool-executor.js && node --check src/agent/ollama-model.js && node --check src/agent/orchestrator.js && node --check src/agent/acceptance-verifier.js && node --check src/agent/task-store.js && node --check src/agent/agent-runtime.js && node --check src/agent/project-index.js && node --check src/agent/ollama-model.js"
   },
   "devDependencies": {
     "electron": "^35.0.0"

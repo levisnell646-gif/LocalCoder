@@ -139,3 +139,26 @@ test("acceptance evidence must quote an observed tool result", () => {
   assert.equal(result.criteria[1].status, "unverified");
   assert.equal(result.complete, false);
 });
+
+
+test("targeted edit proposals require exact matches and never write files", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-edits-"));
+  try {
+    const target = path.join(root, "src");
+    await fs.mkdir(target);
+    await fs.writeFile(path.join(target, "app.js"), "const greeting = 'hello';\\nmodule.exports = greeting;\\n");
+    const executor = new ToolExecutor({ root });
+    const proposal = await executor.execute("propose_edits", {
+      summary: "Correct the greeting constant.",
+      changes: [{ path: "src/app.js", edits: [{ find: "hello", replace: "hi" }] }]
+    });
+    assert.equal(proposal.editMode, "targeted");
+    assert.equal(proposal.stagedForHumanReview, true);
+    assert.match(executor.proposal.changes[0].content, /'hi'/);
+    assert.match(await fs.readFile(path.join(target, "app.js"), "utf8"), /'hello'/);
+    await assert.rejects(executor.execute("propose_edits", {
+      summary: "Ambiguous edit.",
+      changes: [{ path: "src/app.js", edits: [{ find: "const", replace: "let" }] }]
+    }), /expected 1 occurrence/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

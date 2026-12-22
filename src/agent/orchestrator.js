@@ -92,7 +92,7 @@ class AgentOrchestrator {
             if (decision.tool === "run_tests") task.transition("testing");
             result = await this.executor.execute(decision.tool, decision.arguments);
             if (decision.tool === "run_tests") task.transition("investigating");
-            if (decision.tool === "propose_changes") {
+            if (decision.tool === "propose_changes" || decision.tool === "propose_edits") {
               task.proposedChanges = this.executor.proposal?.changes || [];
               task.transition("awaiting_approval");
             }
