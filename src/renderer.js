@@ -13,7 +13,7 @@ function showAgentProgress(progress) {
     progress.type === "checkpoint" ? "Checkpoint saved" : progress.status || "Working…";
   $("agent-progress").textContent = label;
   $("agent-progress").hidden = false;
-  if (["completed", "partially_completed", "failed", "cancelled", "awaiting_approval"].includes(progress.status)) {
+  if (["completed", "partially_completed", "failed", "cancelled"].includes(progress.status)) {
     $("cancel-agent").hidden = true;
     activeTaskId = null;
   }

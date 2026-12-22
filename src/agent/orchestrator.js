@@ -72,7 +72,8 @@ class AgentOrchestrator {
     try {
       await emit({ type: "task_started" });
       while (task.iteration < this.maxIterations) {
-        if (task.cancelled) return { status: "cancelled", task: task.snapshot() };
+        if (signal?.aborted && !task.cancelled) task.cancel();
+        if (task.cancelled) return { status: "cancelled", task: task.snapshot(), proposal: this.executor.proposal };
         task.iteration += 1;
         await emit({ type: "iteration", iteration: task.iteration });
         let decision;

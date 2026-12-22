@@ -48,29 +48,41 @@ async function walkFiles(root, start = ".") {
   return files;
 }
 
-function runFixedCommand(root, command, timeoutMs = 120000) {
+function runFixedCommand(root, command, timeoutMs = 120000, signal) {
   const allowed = new Map([["npm test", ["npm", ["test"]]], ["npm run check", ["npm", ["run", "check"]]], ["git status --short", ["git", ["status", "--short"]]], ["git diff --check", ["git", ["diff", "--check"]]], ["git diff --stat", ["git", ["diff", "--stat"]]]]);
   if (!allowed.has(command)) throw new Error("Command is not on the fixed safe-command allowlist.");
   const [program, args] = allowed.get(command);
+  if (signal?.aborted) return Promise.reject(new Error("Command cancelled."));
   return new Promise((resolve, reject) => {
     const executable = process.platform === "win32" && program === "npm" ? "npm.cmd" : program;
     const child = spawn(executable, args, { cwd: root, windowsHide: true, shell: process.platform === "win32" && program === "npm" });
     let output = "";
     const timer = setTimeout(() => child.kill(), timeoutMs);
+    const abort = () => child.kill();
+    signal?.addEventListener("abort", abort, { once: true });
     const collect = chunk => { if (output.length < 160000) output += chunk.toString().slice(0, 160000 - output.length); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
-    child.on("error", error => { clearTimeout(timer); reject(error); });
-    child.on("close", code => { clearTimeout(timer); resolve({ command, exitCode: code, passed: code === 0, output }); });
+    child.on("error", error => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      reject(error);
+    });
+    child.on("close", code => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      resolve({ command, exitCode: code, passed: !signal?.aborted && code === 0, output: output + (signal?.aborted ? "\\nCommand cancelled." : "") });
+    });
   });
 }
 
 class ToolExecutor {
-  constructor({ root, taskState, commandApproval = false } = {}) {
+  constructor({ root, taskState, commandApproval = false, signal } = {}) {
     if (!root) throw new Error("A workspace root is required.");
     this.root = root;
     this.taskState = taskState;
     this.commandApproval = commandApproval;
+    this.signal = signal;
     this.proposal = null;
   }
 
@@ -153,7 +165,7 @@ class ToolExecutor {
     } else if (name === "run_tests") {
       if (!this.commandApproval) throw new Error("Test execution requires explicit command approval.");
       if (!["npm test", "npm run check"].includes(args.command)) throw new Error("Only npm test and npm run check are permitted.");
-      result = await runFixedCommand(root, args.command);
+      result = await runFixedCommand(root, args.command, 120000, this.signal);
       if (this.taskState) this.taskState.testResults.push(result);
     } else if (name === "validate_proposal") {
       if (!this.commandApproval) throw new Error("Proposal validation requires explicit test-command approval.");
@@ -178,7 +190,7 @@ class ToolExecutor {
           await fs.mkdir(path.dirname(destination), { recursive: true });
           await fs.writeFile(destination, change.content, { encoding: "utf8", flag: "w" });
         }
-        const validation = await runFixedCommand(sandbox, args.command);
+        const validation = await runFixedCommand(sandbox, args.command, 120000, this.signal);
         result = { ...validation, workspaceCopy: true, osSandboxed: false, realWorkspaceModified: false, warning: "The command runs with the current user's operating-system permissions and may access network resources or files outside this copy. Review project test scripts before approving execution.", proposalFiles: this.proposal.changes.map(change => change.path) };
         if (this.taskState) this.taskState.testResults.push(result);
       } finally {

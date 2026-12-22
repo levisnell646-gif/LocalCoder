@@ -32,7 +32,7 @@ class AgentRuntime {
     const draft = createObjectiveDraft(request);
     const objective = await this.model.analyzeObjective(draft, { signal: controller.signal });
     if (objective.status === "needs_clarification") return { status: "needs_clarification", objective, questions: objective.ambiguities };
-    const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests });
+    const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests, signal: controller.signal });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
     const callerEvent = options.onEvent;
     const result = await orchestrator.run(objective, {
