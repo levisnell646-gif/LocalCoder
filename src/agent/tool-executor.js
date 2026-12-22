@@ -160,6 +160,7 @@ class ToolExecutor {
           }
           if (matches.length >= 100) break;
         }
+        matches.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
         result = { query: args.query, matches, filesScanned: filesToSearch.length, truncated: matches.length >= 100, semantic: false };
       } else if (name === "inspect_imports") {
         result = index.filter(file => !args.path || file.path === args.path).map(file => ({ path: file.path, imports: file.imports }));
