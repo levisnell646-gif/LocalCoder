@@ -574,9 +574,50 @@ test("runtime refuses to resume a task from a different workspace", async () => 
     const { AgentRuntime } = require("../src/agent/agent-runtime");
     const runtime = new AgentRuntime({ root, taskDirectory: storage, modelAdapter: {} });
     await assert.rejects(runtime.resume(task.id), /different or unverified workspace/);
+    assert.equal(runtime.activeController, null);
+    assert.equal(runtime.cancel(task.id), false);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(foreign, { recursive: true, force: true });
     await fs.rm(storage, { recursive: true, force: true });
   }
+});
+
+test("runtime clears its cancellation handle after a completed run", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-cleanup-"));
+  try {
+    const { AgentRuntime } = require("../src/agent/agent-runtime");
+    const { establishObjective } = require("../src/agent/objective-engine");
+    const runtime = new AgentRuntime({
+      root,
+      modelAdapter: {
+        async analyzeObjective(draft) {
+          return establishObjective(draft, {
+            canonicalObjective: "Inspect this workspace.",
+            requirements: [], constraints: [], exclusions: [], ambiguities: [],
+            acceptanceCriteria: [{ id: "AC-1", description: "The workspace is inspected.", verification: "Provide observed evidence." }]
+          });
+        },
+        async respond() {
+          return { type: "final", summary: "Not verified.", acceptanceEvidence: [{ criterionId: "AC-1", status: "unverified", evidence: "No observed evidence." }] };
+        }
+      }
+    });
+    const result = await runtime.run("Explain the workspace.");
+    assert.equal(result.status, "partially_completed");
+    assert.equal(runtime.activeController, null);
+    assert.equal(runtime.activeTaskId, null);
+    assert.equal(runtime.cancel(result.task.id), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("runtime clears its cancellation handle when objective analysis fails", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-error-cleanup-"));
+  try {
+    const { AgentRuntime } = require("../src/agent/agent-runtime");
+    const runtime = new AgentRuntime({ root, modelAdapter: { async analyzeObjective() { throw new Error("model unavailable"); } } });
+    await assert.rejects(runtime.run("Explain the workspace."), /model unavailable/);
+    assert.equal(runtime.activeController, null);
+    assert.equal(runtime.activeTaskId, null);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
