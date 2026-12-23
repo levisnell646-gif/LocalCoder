@@ -12,6 +12,10 @@ function safeRelative(value) {
   if (parts.some(part => !part || part === "." || part === ".." || (part.startsWith(".") && part !== ".well-known"))) throw new Error("Recovery snapshot contains an unsafe relative path.");
   return parts.join(path.sep);
 }
+function sameCanonicalPath(left, right) {
+  const a = path.resolve(left), b = path.resolve(right);
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
 function assertInside(root, target) {
   const relative = path.relative(root, target);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Recovery target is outside its authorized folder.");
@@ -100,7 +104,12 @@ class RecoveryStore {
       if (!entry.isDirectory() || !ID_PATTERN.test(entry.name)) continue;
       try {
         const { manifest } = await this.readManifest(entry.name);
-        if (realWorkspace && path.resolve(manifest.workspaceRoot || "") !== realWorkspace) continue;
+        if (realWorkspace) {
+          if (!manifest.workspaceRoot) continue;
+          let snapshotWorkspace;
+          try { snapshotWorkspace = await fs.realpath(manifest.workspaceRoot); } catch { continue; }
+          if (!sameCanonicalPath(snapshotWorkspace, realWorkspace)) continue;
+        }
         const restorable = manifest.version >= 2 && manifest.files.every(file => {
           if (!file || typeof file.existedBefore !== "boolean" ||
               typeof file.appliedHash !== "string" || !/^[a-f0-9]{64}$/i.test(file.appliedHash)) return false;
@@ -123,7 +132,11 @@ class RecoveryStore {
     if (typeof workspaceRoot !== "string" || !workspaceRoot) throw new Error("Choose the original workspace before restoring a snapshot.");
     const realWorkspace = await fs.realpath(workspaceRoot);
     const { manifest, directory } = await this.readManifest(id);
-    if (!manifest.workspaceRoot || path.resolve(manifest.workspaceRoot) !== realWorkspace) throw new Error("This recovery snapshot belongs to a different workspace.");
+    if (!manifest.workspaceRoot) throw new Error("This recovery snapshot belongs to a different workspace.");
+    let snapshotWorkspace;
+    try { snapshotWorkspace = await fs.realpath(manifest.workspaceRoot); }
+    catch { throw new Error("The original workspace for this recovery snapshot is no longer available."); }
+    if (!sameCanonicalPath(snapshotWorkspace, realWorkspace)) throw new Error("This recovery snapshot belongs to a different workspace.");
     const grants = new Map((Array.isArray(authorizedRoots) ? authorizedRoots : []).map(item => [item.id, item.path]));
     const plan = [], seen = new Set();
     for (const item of manifest.files) {
@@ -137,7 +150,12 @@ class RecoveryStore {
         if (!grants.has(item.grantId)) throw new Error("Re-authorize this folder before restoring: " + (item.displayPath || item.relativePath));
         root = await fs.realpath(grants.get(item.grantId));
       }
-      if (item.targetRoot && path.resolve(item.targetRoot) !== root) throw new Error("The authorized folder location changed since this snapshot was created.");
+      if (item.targetRoot) {
+        let recordedRoot;
+        try { recordedRoot = await fs.realpath(item.targetRoot); }
+        catch { throw new Error("The authorized folder location is no longer available: " + (item.displayPath || item.relativePath)); }
+        if (!sameCanonicalPath(recordedRoot, root)) throw new Error("The authorized folder location changed since this snapshot was created.");
+      }
       const target = path.resolve(root, relative);
       assertInside(root, target);
       await assertParentInside(root, target);

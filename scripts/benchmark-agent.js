@@ -16,7 +16,7 @@ async function createFixture(workspace) {
     name: "localcoder-benchmark-fixture",
     version: "1.0.0",
     private: true,
-    scripts: { test: "node --test" }
+    scripts: { test: "node --test test/math.test.js" }
   }, null, 2) + "\n");
   await fs.writeFile(path.join(workspace, "src", "math.js"),
     "function multiply(a, b) { return a + b; }\nmodule.exports = { multiply };\n");
@@ -36,7 +36,7 @@ function hasPassingDisposableValidation(testResults) {
 }
 
 function runFixtureTests(workspace, timeout = 30000) {
-  const result = spawnSync(process.execPath, ["--test"], {
+  const result = spawnSync(process.execPath, ["--test", "test/math.test.js"], {
     cwd: workspace,
     encoding: "utf8",
     timeout,
