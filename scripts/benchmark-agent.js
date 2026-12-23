@@ -28,6 +28,13 @@ async function createFixture(workspace) {
     "test('multiply handles negative values', () => assert.equal(multiply(-3, 4), -12));\n");
 }
 
+function hasPassingDisposableValidation(testResults) {
+  return Array.isArray(testResults) && testResults.some(item =>
+    item && item.workspaceCopy === true && item.command === "npm test" &&
+    item.passed === true && item.exitCode === 0
+  );
+}
+
 function runFixtureTests(workspace, timeout = 30000) {
   const result = spawnSync(process.execPath, ["--test"], {
     cwd: workspace,
@@ -108,10 +115,7 @@ async function runBenchmark({ model = DEFAULT_MODEL, timeoutMs = DEFAULT_TIMEOUT
         (result.error ? ". " + result.error : ""));
     }
 
-    const validation = (result.task?.testResults || []).filter(item =>
-      item && item.workspaceCopy === true && item.command === "npm test"
-    );
-    const validationPassed = validation.some(item => item.code === 0);
+    const validationPassed = hasPassingDisposableValidation(result.task?.testResults);
     if (!validationPassed) {
       throw new Error("The agent staged a proposal but did not produce a passing disposable-copy validation result.");
     }
@@ -156,4 +160,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { createFixture, runFixtureTests, ensureOllamaModel, runBenchmark };
+module.exports = { createFixture, runFixtureTests, ensureOllamaModel, hasPassingDisposableValidation, runBenchmark };
