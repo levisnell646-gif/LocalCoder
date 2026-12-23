@@ -24,4 +24,4 @@ jobs:
       - run: npm test
       - run: npm run check
       - name: Verify Electron binary
-        run: npx electron --version
+        run: npx electron --no-sandbox --version
