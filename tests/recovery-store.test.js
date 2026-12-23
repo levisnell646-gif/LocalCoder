@@ -83,3 +83,45 @@ test("proposal application stops before writes when recovery snapshot creation f
     assert.equal(await fs.readFile(target, "utf8"), "unchanged");
   } finally { await fs.rm(base, { recursive: true, force: true }); }
 });
+
+
+test("a failed multi-file apply rolls back files already written", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-recovery-rollback-"));
+  const workspace = path.join(base, "workspace");
+  await fs.mkdir(workspace, { recursive: true });
+  const firstPath = path.join(workspace, "first.txt");
+  const secondPath = path.join(workspace, "second.txt");
+  await fs.writeFile(firstPath, "first-before");
+  await fs.writeFile(secondPath, "second-before");
+  const firstOriginal = Buffer.from("first-before");
+  const secondOriginal = Buffer.from("second-before");
+  const engine = new AgentEngine({ recoveryDirectory: path.join(base, "app-data", "recovery") });
+  const token = "recovery-rollback-test";
+  engine.pending.set(token, {
+    root: workspace,
+    expiresAt: Date.now() + 60000,
+    snapshots: [
+      { path: "first.txt", displayPath: "first.txt", content: "first-after", originalHash: crypto.createHash("sha256").update(firstOriginal).digest("hex"), originalContent: firstOriginal },
+      { path: "second.txt", displayPath: "second.txt", content: "second-after", originalHash: crypto.createHash("sha256").update(secondOriginal).digest("hex"), originalContent: secondOriginal }
+    ]
+  });
+
+  const originalRename = fs.rename;
+  try {
+    fs.rename = async (source, destination) => {
+      if (destination === secondPath) {
+        const error = new Error("simulated second-file write failure");
+        error.code = "EIO";
+        throw error;
+      }
+      return originalRename(source, destination);
+    };
+    await assert.rejects(engine.apply(token), /Previously completed writes were rolled back/);
+    assert.equal(await fs.readFile(firstPath, "utf8"), "first-before");
+    assert.equal(await fs.readFile(secondPath, "utf8"), "second-before");
+    assert.ok(await fs.readdir(path.join(base, "app-data", "recovery")));
+  } finally {
+    fs.rename = originalRename;
+    await fs.rm(base, { recursive: true, force: true });
+  }
+});
