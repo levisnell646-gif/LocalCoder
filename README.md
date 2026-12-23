@@ -16,6 +16,7 @@ A local-first desktop coding agent built around locally hosted language models.
 - Acceptance-evidence verification that treats missing evidence as unverified.
 - Local task snapshot persistence under the Electron user-data directory, checkpointed throughout agent activity.
 - Workspace boundary checks, symlink restrictions, bounded file/search sizes and command allowlists.
+- Permission Center for explicitly authorizing up to 20 additional folders through a native folder picker, listing/revoking grants, and enforcing access through stable `@external/<folder-id>/<relative-path>` aliases. Revocation is rechecked during running tasks and before applying staged changes.
 - A separate dependency-install button that runs only the fixed \`npm install\` command after a native confirmation dialog.
 
 ## Requirements
@@ -54,7 +55,7 @@ The multi-step agent reports live progress, supports cancellation of an in-fligh
 
 ## Important limitations
 
-This is a substantial working foundation, not production-grade autonomous coding. Full parser-based symbol resolution and dependency graphs remain incomplete. Targeted edits are exact-match text transformations rather than syntax-aware patches. Proposal validation runs checks against a disposable workspace copy, but this is not an OS-level sandbox: project scripts still run with the current user's permissions and may access external files or networks. The normal approved test tool runs checks in the selected workspace. Robust multi-file transactional rollback, automatic test selection, stronger process isolation, and broad end-to-end benchmarks remain incomplete. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the actual computer and selected Ollama model.
+This is a substantial working foundation, not production-grade autonomous coding. Full parser-based symbol resolution and dependency graphs remain incomplete. Targeted edits are exact-match text transformations rather than syntax-aware patches. Proposal validation runs checks against a disposable workspace copy, but this is not an OS-level sandbox: project scripts still run with the current user's permissions and may access external files or networks. The normal approved test tool runs checks in the selected workspace. Robust multi-file transactional rollback, automatic test selection, stronger process isolation, and broad end-to-end benchmarks remain incomplete. Proposal validation in a disposable workspace copy currently does not include changes targeting separately authorized folders; those changes must be reviewed and validated with appropriate project checks before approval. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the actual computer and selected Ollama model.
 
 ## Privacy and safety
 

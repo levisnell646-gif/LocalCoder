@@ -9,3 +9,14 @@
 .agent-progress{margin:0 0 12px;padding:9px 12px;border:1px solid #34445b;border-radius:8px;background:#111a27;color:#a9bfdc;font-size:11px;letter-spacing:.2px}.agent-progress:not([hidden]){display:block}.agent-test-approval{display:flex;align-items:center;gap:6px;color:#9aa8bd;font-size:10px;max-width:155px;line-height:1.35}.agent-test-approval input{accent-color:#9bb9e9}.chat-tools #run-agent{white-space:nowrap;padding:10px 12px;font-size:11px}.chat-tools #run-tests{white-space:nowrap}
 
 .chat-tools #install-dependencies{white-space:nowrap;font-size:11px;padding:10px 12px}
+
+
+.folder-access{margin-top:22px;padding-top:12px;border-top:1px solid var(--line)}
+.folder-access-head{display:flex;align-items:center;justify-content:space-between}
+.folder-access-head .side-label{margin:0 0 8px 7px}
+.authorized-folder-list{display:grid;gap:8px;color:#758197;font-size:10px}
+.authorized-folder{display:flex;align-items:center;gap:8px;padding:7px;background:#121923;border:1px solid #242e3d;border-radius:7px;min-width:0}
+.authorized-folder-details{display:flex;flex:1;flex-direction:column;min-width:0;gap:2px}
+.authorized-folder-details strong{color:#c7d3e5;font-size:10px}
+.authorized-folder-details small{color:#77869c;font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.authorized-folder .text-button{flex:none;font-size:9px;padding:5px 2px;color:#d5a3a3}

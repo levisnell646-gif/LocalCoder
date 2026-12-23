@@ -1,4 +1,5 @@
 const TOOL_DEFINITIONS = [
+  { name: "list_authorized_folders", description: "List folders the user explicitly authorized for LocalCoder. Use the returned @external/<folder-id>/<relative-path> alias to access them. Access can be revoked at any time.", input: {}, risk: "read" },
   { name: "list_files", description: "List files and directories inside the selected workspace.", input: { path: "string, optional relative directory" }, risk: "read" },
   { name: "search_files", description: "Search text in supported source files inside the selected workspace.", input: { query: "non-empty string", path: "optional relative directory" }, risk: "read" },
   { name: "read_file", description: "Read a text file inside the selected workspace.", input: { path: "relative file path" }, risk: "read" },

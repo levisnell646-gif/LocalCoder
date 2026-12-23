@@ -227,40 +227,49 @@ class AgentEngine {
 
   discard(token) { return this.pending.delete(token); }
 
-  async apply(token) {
+  async apply(token, authorizedRoots = []) {
     const pending = this.pending.get(token);
     if (!pending || pending.expiresAt < Date.now()) {
       this.pending.delete(token);
       throw new Error("This proposal expired. Generate a fresh proposal before applying changes.");
     }
     const workspaceRoot = await fs.realpath(pending.root);
+    const grants = new Map((Array.isArray(authorizedRoots) ? authorizedRoots : []).map(item => [item.id, item.path]));
     const validated = [];
     for (const item of pending.snapshots) {
-      const absolute = path.resolve(workspaceRoot, item.path);
-      const relative = path.relative(workspaceRoot, absolute);
-      if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("A proposed path escaped the workspace.");
-      await assertParentInside(workspaceRoot, absolute);
+      let targetRoot = workspaceRoot;
+      if (item.grantId) {
+        const grantedPath = grants.get(item.grantId);
+        if (!grantedPath) throw new Error("Folder access was revoked after this proposal was staged: " + item.displayPath);
+        targetRoot = await fs.realpath(grantedPath);
+        const grantStat = await fs.stat(targetRoot);
+        if (!grantStat.isDirectory()) throw new Error("The authorized folder is no longer available: " + item.displayPath);
+      }
+      const absolute = path.resolve(targetRoot, item.path);
+      const relative = path.relative(targetRoot, absolute);
+      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("A proposed path escaped its authorized folder.");
+      await assertParentInside(targetRoot, absolute);
       let currentHash = null;
       let originalContent = null;
       try {
         const leafStat = await fs.lstat(absolute);
         if (leafStat.isSymbolicLink()) throw new Error("Writing through symbolic links is not allowed.");
         const realExisting = await fs.realpath(absolute);
-        const existingRelative = path.relative(workspaceRoot, realExisting);
-        if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("A destination symlink escaped the workspace.");
+        const existingRelative = path.relative(targetRoot, realExisting);
+        if (existingRelative.startsWith("..") || path.isAbsolute(existingRelative)) throw new Error("A destination symlink escaped its authorized folder.");
         const existingStat = await fs.stat(realExisting);
         if (!existingStat.isFile() || existingStat.size > MAX_PROPOSED_FILE_BYTES) throw new Error("A destination is not a safe regular file.");
         originalContent = await fs.readFile(realExisting);
         currentHash = crypto.createHash("sha256").update(originalContent).digest("hex");
       } catch (error) { if (error.code !== "ENOENT") throw error; }
-      if (currentHash !== item.originalHash) throw new Error("File changed since proposal was generated: " + item.path + ". Generate a fresh proposal.");
-      validated.push({ ...item, absolute, originalContent });
+      if (currentHash !== item.originalHash) throw new Error("File changed since proposal was generated: " + (item.displayPath || item.path) + ". Generate a fresh proposal.");
+      validated.push({ ...item, targetRoot, absolute, originalContent });
     }
 
     const written = [];
     try {
       for (const item of validated) {
-        await ensureParentInside(workspaceRoot, item.absolute);
+        await ensureParentInside(item.targetRoot, item.absolute);
         const temporary = item.absolute + ".localcoder-" + crypto.randomUUID() + ".tmp";
         try {
           await fs.writeFile(temporary, item.content, { encoding: "utf8", flag: "wx" });
@@ -293,7 +302,7 @@ class AgentEngine {
       throw new Error("Applying the proposal failed." + rollbackMessage + " " + error.message);
     }
     this.pending.delete(token);
-    return { applied: validated.map(item => item.path) };
+    return { applied: validated.map(item => item.displayPath || item.path) };
   }
 }
 

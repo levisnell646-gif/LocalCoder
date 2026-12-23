@@ -91,6 +91,50 @@ async function refreshResumableTasks() {
   } catch {}
 }
 
+function renderAuthorizedFolders(folders) {
+  const list = $("authorized-folder-list");
+  list.replaceChildren();
+  if (!folders.length) {
+    list.textContent = "No additional folders authorized.";
+    return;
+  }
+  for (const folder of folders) {
+    const row = document.createElement("div");
+    row.className = "authorized-folder";
+    const details = document.createElement("div");
+    details.className = "authorized-folder-details";
+    const name = document.createElement("strong");
+    name.textContent = folder.name;
+    const location = document.createElement("small");
+    location.textContent = folder.path;
+    location.title = folder.path;
+    details.append(name, location);
+    const revoke = document.createElement("button");
+    revoke.className = "text-button";
+    revoke.textContent = "Revoke";
+    revoke.title = "Revoke access to " + folder.name;
+    revoke.addEventListener("click", async () => {
+      revoke.disabled = true;
+      try { renderAuthorizedFolders(await window.localcoder.revokeAuthorizedFolder(folder.id)); }
+      catch (error) { alert(error.message); }
+      finally { revoke.disabled = false; }
+    });
+    row.append(details, revoke);
+    list.append(row);
+  }
+}
+async function refreshAuthorizedFolders() {
+  try { renderAuthorizedFolders(await window.localcoder.listAuthorizedFolders()); }
+  catch (error) { $("authorized-folder-list").textContent = "Could not load folder permissions: " + error.message; }
+}
+async function addAuthorizedFolder() {
+  const button = $("add-authorized-folder");
+  button.disabled = true;
+  try { renderAuthorizedFolders(await window.localcoder.addAuthorizedFolder()); }
+  catch (error) { alert(error.message); }
+  finally { button.disabled = false; }
+}
+
 async function openWorkspace() {
   try {
     const workspace = await window.localcoder.chooseWorkspace();
@@ -101,6 +145,7 @@ async function openWorkspace() {
     $("chat-panel").hidden = false;
     await renderTree(".");
     await refreshResumableTasks();
+    await refreshAuthorizedFolders();
   } catch (error) { alert(error.message); }
 }
 
@@ -317,6 +362,7 @@ async function runTests() {
 }
 
 $("choose-workspace").addEventListener("click", openWorkspace);
+$("add-authorized-folder").addEventListener("click", addAuthorizedFolder);
 $("welcome-open").addEventListener("click", openWorkspace);
 $("refresh-runtime").addEventListener("click", refreshRuntime);
 $("close-file").addEventListener("click", () => {
@@ -354,3 +400,4 @@ $("fix-failure").addEventListener("click", async () => {
   await requestProposal(task);
 });
 refreshRuntime();
+refreshAuthorizedFolders();

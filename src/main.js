@@ -6,7 +6,9 @@ const { AgentEngine } = require("./agent/agent-engine");
 const { AgentRuntime } = require("./agent/agent-runtime");
 const { TaskStore } = require("./agent/task-store");
 const { runNpmInstall } = require("./permissions/dependency-installer");
+const { FolderPermissionStore } = require("./permissions/folder-permissions");
 const agentEngine = new AgentEngine();
+const folderPermissions = new FolderPermissionStore(path.join(app.getPath("userData"), "permissions", "authorized-folders.json"));
 let mainWindow;
 let workspaceRoot = null;
 const activeAgentRuntimes = new Map();
@@ -96,13 +98,43 @@ ipcMain.handle("ollama:chat", async (_event, payload) => {
   return data.message?.content || "";
 });
 
+ipcMain.handle("folders:list", async () => folderPermissions.list());
+ipcMain.handle("folders:add", async () => {
+  const consent = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Cancel", "Choose folder"], defaultId: 0, cancelId: 0,
+    title: "Authorize an additional folder?",
+    message: "Allow LocalCoder to access another folder?",
+    detail: "The local agent can read supported files in the folder and prepare changes there. Applying changes still requires your approval. The folder path is stored in LocalCoder settings. You can revoke access at any time."
+  });
+  if (consent.response !== 1) return folderPermissions.list();
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openDirectory"], title: "Choose a folder to authorize for LocalCoder"
+  });
+  if (result.canceled || !result.filePaths[0]) return folderPermissions.list();
+  return folderPermissions.add(result.filePaths[0], workspaceRoot);
+});
+ipcMain.handle("folders:revoke", async (_event, id) => {
+  const folders = await folderPermissions.list();
+  const folder = folders.find(item => item.id === id);
+  if (!folder) throw new Error("That folder permission no longer exists.");
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Cancel", "Revoke access"], defaultId: 0, cancelId: 0,
+    title: "Revoke folder access?",
+    message: "Remove LocalCoder's access to " + folder.name + "?",
+    detail: folder.path + "\nNew agent operations will no longer be allowed to access this folder. Proposals waiting for approval will also be blocked."
+  });
+  if (answer.response !== 1) return folders;
+  return folderPermissions.revoke(id);
+});
+
 ipcMain.handle("agent:run", async (_event, payload) => {
   if (!workspaceRoot) throw new Error("Choose a workspace first.");
   if (!payload || typeof payload.model !== "string" || typeof payload.request !== "string") throw new Error("A local model and task request are required.");
   const runtime = new AgentRuntime({
     root: workspaceRoot, model: payload.model,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
-    allowTests: payload.allowTests === true, proposalEngine: agentEngine
+    allowTests: payload.allowTests === true, proposalEngine: agentEngine,
+    authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list()
   });
   return runAgentWithProgress(runtime, options => runtime.run(payload.request, options));
 });
@@ -113,7 +145,8 @@ ipcMain.handle("agent:resume", async (_event, payload) => {
   const runtime = new AgentRuntime({
     root: workspaceRoot, model: payload.model,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
-    allowTests: payload.allowTests === true, proposalEngine: agentEngine
+    allowTests: payload.allowTests === true, proposalEngine: agentEngine,
+    authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list()
   });
   return runAgentWithProgress(runtime, options => runtime.resume(payload.taskId, options));
 });
@@ -149,7 +182,7 @@ ipcMain.handle("agent:propose", async (_event, payload) => {
   return agentEngine.propose({ root: workspaceRoot, model: payload?.model, request: payload?.request });
 });
 ipcMain.handle("agent:apply", async (_event, token) => {
-  const result = await agentEngine.apply(token);
+  const result = await agentEngine.apply(token, await folderPermissions.list());
   return result;
 });
 ipcMain.handle("agent:discard", async (_event, token) => agentEngine.discard(token));

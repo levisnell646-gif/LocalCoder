@@ -25,3 +25,21 @@ test("dependency installation permission workflow is wired through the desktop b
   assert.match(preload, /installDependencies/);
   assert.match(html, /id="install-dependencies"/);
 });
+
+test("additional folder permissions are wired through native dialogs and the preload boundary", async () => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const main = await fs.readFile(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  const preload = await fs.readFile(path.join(__dirname, "..", "src", "preload.js"), "utf8");
+  const renderer = await fs.readFile(path.join(__dirname, "..", "src", "renderer.js"), "utf8");
+  const html = await fs.readFile(path.join(__dirname, "..", "src", "index.html"), "utf8");
+  assert.match(main, /folders:add/);
+  assert.match(main, /showOpenDialog/);
+  assert.match(main, /Authorize an additional folder/);
+  assert.match(main, /folders:revoke/);
+  assert.match(preload, /listAuthorizedFolders/);
+  assert.match(preload, /addAuthorizedFolder/);
+  assert.match(preload, /revokeAuthorizedFolder/);
+  assert.match(renderer, /renderAuthorizedFolders/);
+  assert.match(html, /id="authorized-folder-list"/);
+});

@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const { validateRelativePath, assertParentInside } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
+const { resolveAccessiblePath, listAccessibleRoots } = require("../permissions/folder-permissions");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
@@ -112,35 +113,64 @@ function validateJavaScriptProposal(filePath, content) {
 }
 
 class ToolExecutor {
-  constructor({ root, taskState, commandApproval = false, signal } = {}) {
+  constructor({ root, taskState, commandApproval = false, signal, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
     if (!root) throw new Error("A workspace root is required.");
     this.root = root;
     this.taskState = taskState;
     this.commandApproval = commandApproval;
     this.signal = signal;
+    this.authorizedRoots = Array.isArray(authorizedRoots) ? authorizedRoots : [];
+    this.authorizedRootsProvider = typeof authorizedRootsProvider === "function" ? authorizedRootsProvider : null;
     this.proposal = null;
+  }
+
+  async currentAuthorizedRoots() {
+    return this.authorizedRootsProvider ? await this.authorizedRootsProvider() : this.authorizedRoots;
+  }
+
+  async resolvePath(requestedPath, allowMissing = false) {
+    return resolveAccessiblePath(this.root, requestedPath, await this.currentAuthorizedRoots(), allowMissing);
+  }
+
+  async walkAccessibleFiles(requestedPath = ".") {
+    const target = await this.resolvePath(requestedPath);
+    const files = await walkFiles(target.root, target.relativePath || ".");
+    return files.map(file => ({ ...file, path: target.grantId ? "@external/" + target.grantId + "/" + file.path : file.path }));
+  }
+
+  async walkAllAccessibleFiles(workspaceRoot) {
+    const roots = await listAccessibleRoots(workspaceRoot, await this.currentAuthorizedRoots());
+    const discovered = [];
+    for (const item of roots) {
+      const files = await walkFiles(item.path);
+      discovered.push(...files.map(file => ({ ...file, path: item.prefix ? item.prefix + "/" + file.path : file.path })));
+    }
+    return discovered.slice(0, MAX_SEARCH_FILES);
   }
 
   async execute(name, args = {}) {
     if (!getTool(name)) throw new Error("Unknown tool: " + name);
     const root = await safeRoot(this.root);
     let result;
-    if (name === "list_files") {
+    if (name === "list_authorized_folders") {
+      const folders = await this.currentAuthorizedRoots();
+      result = folders.map(folder => ({ id: folder.id, name: folder.name, alias: "@external/" + folder.id, access: "read; proposed edits require approval" }));
+    } else if (name === "list_files") {
       const directory = typeof args.path === "string" ? args.path : ".";
-      const absolute = await resolveInside(root, directory);
-      const entries = await fs.readdir(absolute, { withFileTypes: true });
+      const target = await this.resolvePath(directory);
+      const entries = await fs.readdir(target.absolute, { withFileTypes: true });
       result = entries.filter(entry => !entry.name.startsWith(".") && !IGNORED.has(entry.name))
         .map(entry => ({ name: entry.name, type: entry.isDirectory() ? "directory" : "file" }))
         .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === "directory" ? -1 : 1);
     } else if (name === "read_file") {
       if (typeof args.path !== "string") throw new Error("A relative file path is required.");
-      const absolute = await resolveInside(root, args.path);
-      const stat = await fs.stat(absolute);
+      const target = await this.resolvePath(args.path);
+      const stat = await fs.stat(target.absolute);
       if (!stat.isFile() || stat.size > MAX_READ_BYTES) throw new Error("Only regular files under 80 KB can be read.");
-      result = { path: args.path, content: await fs.readFile(absolute, "utf8"), bytes: stat.size };
+      result = { path: target.displayPath, content: await fs.readFile(target.absolute, "utf8"), bytes: stat.size };
     } else if (name === "search_files") {
       if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 300) throw new Error("Search query must contain 1–300 characters.");
-      const files = await walkFiles(root, typeof args.path === "string" ? args.path : ".");
+      const files = await this.walkAccessibleFiles(typeof args.path === "string" ? args.path : ".");
       const matches = [];
       let bytes = 0;
       for (const file of files) {
@@ -161,7 +191,7 @@ class ToolExecutor {
       }
       result = { query: args.query, matches, filesScanned: files.length };
     } else if (name === "find_symbol" || name === "find_references" || name === "inspect_imports" || name === "discover_tests" || name === "map_dependencies" || name === "select_relevant_tests") {
-      const files = await walkFiles(root);
+      const files = await this.walkAllAccessibleFiles(root);
       const indexedFiles = [];
       let totalBytes = 0;
       for (const file of files) {
@@ -226,6 +256,7 @@ class ToolExecutor {
     } else if (name === "validate_proposal") {
       if (!this.commandApproval) throw new Error("Proposal validation requires explicit test-command approval.");
       if (!this.proposal || !Array.isArray(this.proposal.changes) || !this.proposal.changes.length) throw new Error("There is no staged proposal to validate.");
+      if (this.proposal.changes.some(change => change.path.startsWith("@external/"))) throw new Error("Validation of proposals that modify separately authorized folders is not supported yet. Validate selected-workspace changes separately.");
       if (!["npm test", "npm run check", "python -m pytest", "python3 -m pytest", "pytest", "cargo test", "go test ./...", "mvn test", "dotnet test"].includes(args.command)) throw new Error("Test command is not on the fixed allowlist.");
       const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-validation-"));
       try {
@@ -270,7 +301,8 @@ class ToolExecutor {
         if (stagedExisting) {
           content = stagedExisting.content;
         } else {
-          const absolute = await resolveInside(root, safe);
+          const target = await this.resolvePath(safe);
+          const absolute = target.absolute;
           const stat = await fs.stat(absolute);
           if (!stat.isFile() || stat.size > MAX_READ_BYTES) throw new Error("Targeted edits require an existing regular file under 80 KB.");
           content = await fs.readFile(absolute, "utf8");
@@ -306,7 +338,7 @@ class ToolExecutor {
         if (seen.has(safe.toLowerCase())) throw new Error("Duplicate proposed path.");
         seen.add(safe.toLowerCase());
         if (Buffer.byteLength(change.content) > 120000) throw new Error("A proposed file exceeds 120 KB.");
-        await resolveInside(root, safe, true);
+        await this.resolvePath(safe, true);
         validateJavaScriptProposal(safe, change.content);
         changes.push({ path: safe, content: change.content });
       }
