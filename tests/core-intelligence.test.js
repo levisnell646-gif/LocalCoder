@@ -163,6 +163,42 @@ test("coding requests require a staged proposal before completion", () => {
   assert.equal(withProposal.complete, true);
 });
 
+test("orchestrator never reports a coding task complete without a proposal", async () => {
+  const taskObjective = objective();
+  const prematureFinal = {
+    type: "final",
+    summary: "The requested implementation is complete.",
+    acceptanceEvidence: [
+      { criterionId: "AC-1", status: "passed", evidence: "module.exports = greet;" },
+      { criterionId: "AC-2", status: "passed", evidence: "assert.equal(greet('A'), 'Hello, A!')" }
+    ]
+  };
+  const decisions = [
+    { type: "tool_call", tool: "read_file", arguments: { path: "src/greeting.js" } },
+    prematureFinal,
+    prematureFinal
+  ];
+  const executor = {
+    proposal: null,
+    async execute(tool, args) {
+      assert.equal(tool, "read_file");
+      assert.equal(args.path, "src/greeting.js");
+      const result = { content: "module.exports = greet;\\nassert.equal(greet('A'), 'Hello, A!')" };
+      this.taskState.recordObservation({ type: "tool_result", tool, result });
+      return result;
+    }
+  };
+  const orchestrator = new AgentOrchestrator({
+    model: { async respond() { return decisions.shift(); } },
+    executor
+  });
+  const result = await orchestrator.run(taskObjective);
+  assert.equal(result.status, "partially_completed");
+  assert.equal(result.verification.missingProposal, true);
+  assert.equal(result.verification.complete, false);
+  assert.equal(result.proposal, null);
+});
+
 test("read-only requests do not require a code proposal", () => {
   const readOnly = establishObjective(createObjectiveDraft("Explain how the objective engine works."), {
     canonicalObjective: "Explain the objective engine.",
