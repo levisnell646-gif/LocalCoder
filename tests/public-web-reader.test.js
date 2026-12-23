@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { ToolExecutor } = require("../src/agent/tool-executor");
-const { isPublicIPv4, validatePublicUrl, fetchPublicHttpsPage } = require("../src/agent/public-web-reader");
+const { isPublicIPv4, validatePublicUrl, fetchPublicHttpsPage, parseDuckDuckGoResults } = require("../src/agent/public-web-reader");
 
 test("public HTTPS URL validation rejects non-HTTPS, local hosts, credentials and custom ports", () => {
   assert.throws(() => validatePublicUrl("http://example.com"), /HTTPS/);
@@ -124,5 +124,43 @@ test("agent web tool rejects an invalid URL before showing an approval prompt", 
     });
     await assert.rejects(executor.execute("read_public_webpage", { url: "http://127.0.0.1" }), /HTTPS/);
     assert.equal(approvals, 0);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+
+test("DuckDuckGo parser extracts bounded public result links and snippets", () => {
+  const html = '<a class="result__a" href="https://example.org/docs">Example Docs</a><a class="result__snippet">Official documentation</a>' +
+    '<a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.example.com%2Fguide">Developer Guide</a>';
+  const results = parseDuckDuckGoResults(html, 8);
+  assert.equal(results.length, 2);
+  assert.equal(results[0].title, "Example Docs");
+  assert.equal(results[0].url, "https://example.org/docs");
+  assert.equal(results[0].snippet, "Official documentation");
+  assert.equal(results[1].url, "https://developer.example.com/guide");
+});
+
+test("web search tool is opt-in, validates query length and requires provider approval", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-web-search-"));
+  const approvals = [];
+  const searches = [];
+  try {
+    const disabled = new ToolExecutor({ root, publicWebSearcher: async () => { throw new Error("must not search"); } });
+    await assert.rejects(disabled.execute("search_public_web", { query: "local coding agent" }), /disabled/);
+
+    const enabled = new ToolExecutor({
+      root,
+      networkApproval: async ({ url }) => { approvals.push(url); return true; },
+      publicWebSearcher: async (query, options) => {
+        searches.push(query);
+        await options.authorizeRedirect("https://html.duckduckgo.com/redirect");
+        return { query, results: [{ title: "Docs", url: "https://example.org", snippet: "Relevant" }] };
+      }
+    });
+    const result = await enabled.execute("search_public_web", { query: "  node.js fetch API  " });
+    assert.equal(result.query, "node.js fetch API");
+    assert.deepEqual(searches, ["node.js fetch API"]);
+    assert.equal(approvals.length, 2);
+    assert.match(approvals[0], /^https:\/\/html\.duckduckgo\.com\/html\//);
+    await assert.rejects(enabled.execute("search_public_web", { query: "x".repeat(201) }), /1–200/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
