@@ -1,0 +1,62 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { OllamaModel } = require("../src/agent/ollama-model");
+const { createObjectiveDraft, assertObjectivePreserved } = require("../src/agent/objective-engine");
+
+function validAnalysis(overrides = {}) {
+  return {
+    requirements: ["Keep the exported API unchanged."],
+    constraints: [],
+    exclusions: [],
+    ambiguities: [],
+    acceptanceCriteria: [
+      {
+        id: "AC-1",
+        description: "The requested behavior is implemented.",
+        verification: "Run the relevant tests and inspect the changed behavior."
+      }
+    ],
+    ...overrides
+  };
+}
+
+test("Ollama objective analysis preserves the exact request when a small model omits canonicalObjective", async () => {
+  const request = "Fix multiply in src/math.js and keep the existing export unchanged.";
+  const model = new OllamaModel({ model: "qwen3:4b" });
+  model.chat = async () => JSON.stringify(validAnalysis());
+
+  const objective = await model.analyzeObjective(createObjectiveDraft(request));
+
+  assert.equal(objective.canonicalObjective, request);
+  assert.equal(objective.originalRequest, request);
+  assert.equal(assertObjectivePreserved(objective), true);
+});
+
+test("Ollama objective analysis keeps a valid canonical objective supplied by the model", async () => {
+  const request = "Fix multiply in src/math.js.";
+  const model = new OllamaModel({ model: "qwen3:4b" });
+  model.chat = async () => JSON.stringify(validAnalysis({
+    canonicalObjective: "Correct the multiply function in src/math.js."
+  }));
+
+  const objective = await model.analyzeObjective(createObjectiveDraft(request));
+
+  assert.equal(objective.canonicalObjective, "Correct the multiply function in src/math.js.");
+});
+
+test("Ollama objective analysis still rejects missing acceptance criteria", async () => {
+  const request = "Fix multiply in src/math.js.";
+  const model = new OllamaModel({ model: "qwen3:4b" });
+  model.chat = async () => JSON.stringify({
+    requirements: [],
+    constraints: [],
+    exclusions: [],
+    ambiguities: [],
+    acceptanceCriteria: []
+  });
+
+  await assert.rejects(
+    model.analyzeObjective(createObjectiveDraft(request)),
+    /At least one and no more than 30 acceptance criteria/
+  );
+});

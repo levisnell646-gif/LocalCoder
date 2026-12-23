@@ -29,10 +29,30 @@ class OllamaModel {
 
   async analyzeObjective(draft, { signal } = {}) {
     const raw = await this.chat([
-      { role: "system", content: "Analyze the user's request and preserve its exact intended scope. Return only JSON with canonicalObjective, requirements (string[]), constraints (string[]), exclusions (string[]), ambiguities (string[]), and acceptanceCriteria (array of {id, description, verification}). Each criterion must be concrete, observable, and have a practical verification method. Do not claim to have inspected files; this step only analyzes the request. If a critical ambiguity prevents implementation, list it in ambiguities." },
-      { role: "user", content: "Exact original request (preserve its meaning):\n" + draft.originalRequest }
+      {
+        role: "system",
+        content: "Analyze the user's request and preserve its exact intended scope. Return only one JSON object with these required keys: canonicalObjective (non-empty string), requirements (string[]), constraints (string[]), exclusions (string[]), ambiguities (string[]), and acceptanceCriteria (array of {id, description, verification}). Each criterion must be concrete, observable, and have a practical verification method. The canonicalObjective key is mandatory and must not be omitted. If you are unsure how to restate the objective, copy the exact original request into canonicalObjective. Do not rename required keys, use null values, add markdown fences, or claim to have inspected files; this step only analyzes the request. If a critical ambiguity prevents implementation, list it in ambiguities."
+      },
+      {
+        role: "user",
+        content: "Exact original request (preserve its meaning):\n" + draft.originalRequest
+      }
     ], { signal });
-    return establishObjective(draft, extractJson(raw));
+
+    const parsed = extractJson(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("The objective analysis must be a JSON object.");
+    }
+
+    // Small local models occasionally omit this one field even when they return
+    // valid acceptance criteria. The exact request is the safest lossless
+    // canonical objective; never invent a paraphrase or relax criterion checks.
+    const analysis = { ...parsed };
+    if (typeof analysis.canonicalObjective !== "string" || !analysis.canonicalObjective.trim()) {
+      analysis.canonicalObjective = draft.originalRequest;
+    }
+
+    return establishObjective(draft, analysis);
   }
 
   async respond({ messages, tools, signal }) {
