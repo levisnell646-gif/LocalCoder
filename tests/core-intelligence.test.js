@@ -677,7 +677,7 @@ test("new file proposals can target nested directories that do not exist yet", a
     const executor = new ToolExecutor({ root });
     const proposal = await executor.execute("propose_changes", {
       summary: "Create a nested utility",
-      changes: [{ path: "src/new/deep/helper.js", content: "module.exports = 7;\\n" }]
+      changes: [{ path: "src/new/deep/helper.js", content: "module.exports = 7;" }]
     });
     assert.equal(proposal.stagedForHumanReview, true);
     assert.deepEqual(proposal.files, ["src/new/deep/helper.js"]);
@@ -685,11 +685,11 @@ test("new file proposals can target nested directories that do not exist yet", a
     const engine = new (require("../src/agent/agent-engine").AgentEngine)();
     const token = "nested-apply-test";
     engine.pending.set(token, {
-      root, snapshots: [{ path: "src/new/deep/helper.js", content: "module.exports = 7;\\n", originalHash: null, originalContent: null }],
+      root, snapshots: [{ path: "src/new/deep/helper.js", content: "module.exports = 7;", originalHash: null, originalContent: null }],
       expiresAt: Date.now() + 60000
     });
     const applied = await engine.apply(token);
     assert.deepEqual(applied.applied, ["src/new/deep/helper.js"]);
-    assert.equal(await fs.readFile(path.join(root, "src", "new", "deep", "helper.js"), "utf8"), "module.exports = 7;\\n");
+    assert.equal(await fs.readFile(path.join(root, "src", "new", "deep", "helper.js"), "utf8"), "module.exports = 7;");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
