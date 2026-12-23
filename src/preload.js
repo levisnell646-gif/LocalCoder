@@ -17,5 +17,6 @@ contextBridge.exposeInMainWorld("localcoder", {
   },
   applyProposal: token => ipcRenderer.invoke("agent:apply", token),
   discardProposal: token => ipcRenderer.invoke("agent:discard", token),
-  runCommand: command => ipcRenderer.invoke("terminal:run", command)
+  runCommand: command => ipcRenderer.invoke("terminal:run", command),
+  installDependencies: () => ipcRenderer.invoke("dependencies:install")
 });

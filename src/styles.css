@@ -7,3 +7,5 @@
 .proposal-compare{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#2b3647}.proposal-pane{min-width:0;background:#101721}.proposal-pane>span{display:block;padding:6px 10px;color:#8fa3c0;font-size:9px;letter-spacing:1.2px;font-weight:700}.proposal-pane pre{max-height:220px}@media(max-width:850px){.proposal-compare{grid-template-columns:1fr}}
 
 .agent-progress{margin:0 0 12px;padding:9px 12px;border:1px solid #34445b;border-radius:8px;background:#111a27;color:#a9bfdc;font-size:11px;letter-spacing:.2px}.agent-progress:not([hidden]){display:block}.agent-test-approval{display:flex;align-items:center;gap:6px;color:#9aa8bd;font-size:10px;max-width:155px;line-height:1.35}.agent-test-approval input{accent-color:#9bb9e9}.chat-tools #run-agent{white-space:nowrap;padding:10px 12px;font-size:11px}.chat-tools #run-tests{white-space:nowrap}
+
+.chat-tools #install-dependencies{white-space:nowrap;font-size:11px;padding:10px 12px}

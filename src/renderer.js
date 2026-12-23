@@ -268,6 +268,28 @@ async function runAgent() {
   }
 }
 
+
+async function installDependencies() {
+  const button = $("install-dependencies");
+  button.disabled = true;
+  $("terminal-panel").hidden = false;
+  $("terminal-status").textContent = "Waiting for dependency-install approval…";
+  $("terminal-output").textContent = "Review the confirmation dialog. npm install may run package lifecycle scripts.";
+  try {
+    const result = await window.localcoder.installDependencies();
+    if (result.cancelled) {
+      $("terminal-status").textContent = "Installation cancelled";
+      $("terminal-output").textContent = "No install command was run.";
+    } else {
+      $("terminal-status").textContent = result.code === 0 ? "Dependencies installed" : "Dependency installation failed";
+      $("terminal-output").textContent = result.output + "\\nExit code: " + result.code;
+    }
+  } catch (error) {
+    $("terminal-status").textContent = "Could not install dependencies";
+    $("terminal-output").textContent = error.message;
+  } finally { button.disabled = false; }
+}
+
 async function runTests() {
   $("run-tests").disabled = true;
   $("terminal-panel").hidden = false;
@@ -322,6 +344,7 @@ $("chat-form").addEventListener("submit", async event => {
   await requestProposal(message);
 });
 $("run-tests").addEventListener("click", runTests);
+$("install-dependencies").addEventListener("click", installDependencies);
 $("run-agent").addEventListener("click", runAgent);
 $("resume-agent").addEventListener("click", resumeAgent);
 $("cancel-agent").addEventListener("click", cancelAgent);

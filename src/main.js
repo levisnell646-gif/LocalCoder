@@ -5,6 +5,7 @@ const { spawn } = require("node:child_process");
 const { AgentEngine } = require("./agent/agent-engine");
 const { AgentRuntime } = require("./agent/agent-runtime");
 const { TaskStore } = require("./agent/task-store");
+const { runNpmInstall } = require("./permissions/dependency-installer");
 const agentEngine = new AgentEngine();
 let mainWindow;
 let workspaceRoot = null;
@@ -152,6 +153,18 @@ ipcMain.handle("agent:apply", async (_event, token) => {
   return result;
 });
 ipcMain.handle("agent:discard", async (_event, token) => agentEngine.discard(token));
+
+ipcMain.handle("dependencies:install", async () => {
+  const root = insideWorkspace(".");
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Cancel", "Install dependencies"], defaultId: 0, cancelId: 0,
+    title: "Install project dependencies?",
+    message: "Allow npm install in this workspace?",
+    detail: "This downloads packages and may execute package lifecycle scripts with the permissions of your Windows account. Review the project and its package.json first. LocalCoder will not request administrator access."
+  });
+  if (answer.response !== 1) return { cancelled: true, output: "" };
+  return runNpmInstall({ root });
+});
 
 const SAFE_COMMANDS = new Set(["npm test", "npm run check", "git status --short", "git diff --check", "git diff --stat"]);
 ipcMain.handle("terminal:run", async (_event, command) => {
