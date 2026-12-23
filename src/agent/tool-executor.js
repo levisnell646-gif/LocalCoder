@@ -170,13 +170,14 @@ function validateJavaScriptProposal(filePath, content) {
 }
 
 class ToolExecutor {
-  constructor({ root, taskState, commandApproval = false, networkApproval = false, publicWebReader = fetchPublicHttpsPage, signal, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
+  constructor({ root, taskState, commandApproval = false, networkApproval = false, publicWebReader = fetchPublicHttpsPage, publicWebSearcher = searchPublicWeb, signal, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
     if (!root) throw new Error("A workspace root is required.");
     this.root = root;
     this.taskState = taskState;
     this.commandApproval = commandApproval;
     this.networkApproval = networkApproval;
     this.publicWebReader = publicWebReader;
+    this.publicWebSearcher = publicWebSearcher;
     this.signal = signal;
     this.authorizedRoots = Array.isArray(authorizedRoots) ? authorizedRoots : [];
     this.authorizedRootsProvider = typeof authorizedRootsProvider === "function" ? authorizedRootsProvider : null;
@@ -329,7 +330,7 @@ class ToolExecutor {
       const searchUrl = new URL("https://html.duckduckgo.com/html/");
       searchUrl.searchParams.set("q", args.query.trim());
       await this.requestNetworkApproval(searchUrl.href);
-      result = await searchPublicWeb(args.query, {
+      result = await this.publicWebSearcher(args.query, {
         signal: this.signal,
         authorizeRedirect: url => this.requestNetworkApproval(url)
       });
