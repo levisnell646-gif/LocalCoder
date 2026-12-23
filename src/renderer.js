@@ -170,7 +170,8 @@ async function refreshRecoverySnapshots() {
     }
   } catch (error) { list.textContent = "Could not load recovery snapshots: " + error.message; }
 }
-\nasync function openWorkspace() {
+
+async function openWorkspace() {
   try {
     const workspace = await window.localcoder.chooseWorkspace();
     if (!workspace) return;
