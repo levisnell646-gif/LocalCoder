@@ -40,6 +40,7 @@ async function resolveAccessiblePath(workspaceRoot,requestedPath,authorizedRoots
     const grant=authorizedRoots.find(item=>item&&item.id===id);
     if(!grant||typeof grant.path!=="string") throw new Error("That external folder is not currently authorized. Re-authorize it in Folder Access.");
     const target=await resolveAtRoot(grant.path,parts.slice(2).join("/")||".",allowMissing);
+    if(allowMissing&&!target.relativePath) throw new Error("An authorized folder root is not a file. Specify a file path beneath it.");
     return {...target,grantId:id,displayPath:EXTERNAL_PREFIX+"/"+id+(target.relativePath?"/"+target.relativePath.split(path.sep).join("/"):"")};
   }
   const target=await resolveAtRoot(workspaceRoot,normalized||".",allowMissing);
@@ -90,26 +91,29 @@ class FolderPermissionStore {
     return valid;
   }
   async add(selectedPath,workspaceRoot=null) {
-    if(typeof selectedPath!=="string"||!selectedPath.trim()) throw new Error("Choose a folder to authorize.");
-    const real=await fs.realpath(selectedPath), stat=await fs.stat(real);
-    if(!stat.isDirectory()) throw new Error("Only directories can be authorized.");
-    if(workspaceRoot) {
-      const workspace=await fs.realpath(workspaceRoot);
-      if(pathsOverlap(real,workspace)) throw new Error("This folder overlaps the selected workspace. The workspace already has access, so choose a separate folder.");
-    }
-    const current=await this.list();
-    if(current.some(item=>pathsOverlap(item.path,real))) throw new Error("This folder overlaps an already authorized folder. Revoke the existing grant first to avoid ambiguous access.");
-    if(current.length>=MAX_AUTHORIZED_FOLDERS) throw new Error("You can authorize up to "+MAX_AUTHORIZED_FOLDERS+" additional folders.");
-    const next={version:1,folders:[...current.map(({id,path:folderPath,name,addedAt})=>({id,path:folderPath,name,addedAt})),{id:crypto.randomUUID(),path:real,name:path.basename(real)||real,addedAt:new Date().toISOString()}]};
-    await this.enqueueWrite(()=>this.writeState(next));
-    return this.list();
+    return this.enqueueWrite(async () => {
+      if(typeof selectedPath!=="string"||!selectedPath.trim()) throw new Error("Choose a folder to authorize.");
+      const real=await fs.realpath(selectedPath), stat=await fs.stat(real);
+      if(!stat.isDirectory()) throw new Error("Only directories can be authorized.");
+      if(workspaceRoot) {
+        const workspace=await fs.realpath(workspaceRoot);
+        if(pathsOverlap(real,workspace)) throw new Error("This folder overlaps the selected workspace. The workspace already has access, so choose a separate folder.");
+      }
+      const current=await this.list();
+      if(current.some(item=>pathsOverlap(item.path,real))) throw new Error("This folder overlaps an already authorized folder. Revoke the existing grant first to avoid ambiguous access.");
+      if(current.length>=MAX_AUTHORIZED_FOLDERS) throw new Error("You can authorize up to "+MAX_AUTHORIZED_FOLDERS+" additional folders.");
+      const next={version:1,folders:[...current.map(({id,path:folderPath,name,addedAt})=>({id,path:folderPath,name,addedAt})),{id:crypto.randomUUID(),path:real,name:path.basename(real)||real,addedAt:new Date().toISOString()}]};
+      await this.writeState(next);
+      return this.list();
+    });
   }
   async revoke(id) {
-    if(typeof id!=="string"||!id) throw new Error("A folder permission ID is required.");
-    const state=await this.readState(), folders=state.folders.filter(item=>item.id!==id);
-    if(folders.length===state.folders.length) return this.list();
-    await this.enqueueWrite(()=>this.writeState({version:1,folders}));
-    return this.list();
+    return this.enqueueWrite(async () => {
+      if(typeof id!=="string"||!id) throw new Error("A folder permission ID is required.");
+      const state=await this.readState(), folders=state.folders.filter(item=>item.id!==id);
+      if(folders.length!==state.folders.length) await this.writeState({version:1,folders});
+      return this.list();
+    });
   }
   enqueueWrite(operation) {
     const next=this.writeQueue.then(operation); this.writeQueue=next.catch(()=>{}); return next;
