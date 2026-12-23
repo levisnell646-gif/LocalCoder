@@ -16,6 +16,7 @@ A local-first desktop coding agent built around locally hosted language models.
 - Acceptance-evidence verification that treats missing evidence as unverified.
 - Local task snapshot persistence under the Electron user-data directory, checkpointed throughout agent activity.
 - Workspace boundary checks, symlink restrictions, bounded file/search sizes and command allowlists.
+- A separate dependency-install button that runs only the fixed \`npm install\` command after a native confirmation dialog.
 
 ## Requirements
 
@@ -26,24 +27,24 @@ A local-first desktop coding agent built around locally hosted language models.
 
 ## Run
 
-```powershell
+\`\`\`powershell
 npm install
 ollama pull qwen2.5-coder:7b
 npm start
-```
+\`\`\`
 
 Model size is only an example. Choose a model and quantization that fit the computer's RAM and GPU memory.
 
 ## Test
 
-```powershell
+\`\`\`powershell
 npm test
 npm run check
-```
+\`\`\`
 
 ## Agent core
 
-The main-process API exposes `localcoder.runAgent({ model, request, allowTests })` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets `allowTests: true`; only fixed commands for npm, Python pytest, Cargo, Go, Maven, and dotnet are permitted by the executor. Proposed changes are not written by the tool loop.
+The main-process API exposes \`localcoder.runAgent({ model, request, allowTests })\` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets \`allowTests: true\`; only fixed commands for npm, Python pytest, Cargo, Go, Maven, and dotnet are permitted by the executor. Proposed changes are not written by the tool loop.
 
 The earlier one-shot proposal workflow remains available. The multi-step runtime is available through the Run multi-step agent button. Runtime-generated proposals enter the same before/after review panel and approval-gated write path.
 
@@ -53,8 +54,8 @@ The multi-step agent reports live progress, supports cancellation of an in-fligh
 
 ## Important limitations
 
-This is a substantial working foundation, not production-grade autonomous coding. Full parser-based symbol resolution and dependency graphs remain incomplete. Targeted edits are exact-match text transformations rather than syntax-aware patches. Proposal validation runs checks against a disposable workspace copy, but this is not an OS-level sandbox: project scripts still run with the current user's permissions and may access network resources or files outside the copy. The normal approved test tool runs checks in the selected workspace. Robust multi-file transactional rollback, automatic test selection, stronger process isolation, and broad end-to-end benchmarks remain incomplete. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the actual computer and selected Ollama model.
+This is a substantial working foundation, not production-grade autonomous coding. Full parser-based symbol resolution and dependency graphs remain incomplete. Targeted edits are exact-match text transformations rather than syntax-aware patches. Proposal validation runs checks against a disposable workspace copy, but this is not an OS-level sandbox: project scripts still run with the current user's permissions and may access external files or networks. The normal approved test tool runs checks in the selected workspace. Robust multi-file transactional rollback, automatic test selection, stronger process isolation, and broad end-to-end benchmarks remain incomplete. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the actual computer and selected Ollama model.
 
 ## Privacy and safety
 
-Inference is sent to the local Ollama loopback endpoint. No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and bounded in size. It does not receive arbitrary shell access or install packages. Proposed file changes require human approval. The agent can run only fixed allowlisted commands (npm test/check, Python pytest, Cargo test, Go test, Maven test, or dotnet test), and only when the user enables test approval. These commands may execute project-defined scripts; review those scripts before approving them. Proposal validation excludes common secret files and symlinks from its disposable copy, but the process is not OS-sandboxed and retains the current user's permissions.
+Inference is sent to the local Ollama loopback endpoint. No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and bounded in size; authorization for additional folders is not implemented yet. The agent does not receive arbitrary shell access. It can run only fixed allowlisted test and diagnostic commands, and only when test approval is enabled. Dependency installation is a separate, fixed \`npm install\` operation that requires an explicit native confirmation; npm packages may run lifecycle scripts with the current user's permissions. LocalCoder does not request administrator access. Review a project's package metadata and scripts before approving installation or test execution. Proposed file changes require human approval. Proposal validation excludes common secret files and symlinks from its disposable copy, but the process is not OS-sandboxed and retains the current user's permissions.
