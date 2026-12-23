@@ -154,4 +154,55 @@ async function fetchPublicHttpsPage(value, { signal, authorizeRedirect = async (
       bytes: response.body.length, content: response.body.toString("utf8") };
   }
 }
-module.exports = { isPublicIPv4, validatePublicUrl, lookupPublicIPv4, fetchPublicHttpsPage, MAX_RESPONSE_BYTES };
+
+function decodeHtmlEntities(value) {
+  return String(value || "").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&#(\\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([\\da-f]+);/gi, (_match, code) => String.fromCodePoint(parseInt(code, 16)));
+}
+
+function stripHtml(value) {
+  return decodeHtmlEntities(String(value || "").replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
+    .replace(/<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " "))
+    .replace(/\\s+/g, " ").trim();
+}
+
+function parseDuckDuckGoResults(html, limit = 8) {
+  const results = [];
+  const source = String(html || "");
+  const anchors = source.match(/<a\\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*>[\\s\\S]*?<\\/a>/gi) || [];
+  for (const anchor of anchors) {
+    if (results.length >= Math.min(8, Math.max(1, limit))) break;
+    const href = anchor.match(/\\bhref=["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    let url;
+    try {
+      const candidate = new URL(decodeHtmlEntities(href), "https://html.duckduckgo.com");
+      const redirected = candidate.searchParams.get("uddg");
+      url = validatePublicUrl(redirected ? decodeURIComponent(redirected) : candidate.href).href;
+    } catch { continue; }
+    if (url.hostname === "html.duckduckgo.com" || url.hostname.endsWith(".duckduckgo.com")) continue;
+    const title = stripHtml(anchor.replace(/^<a\\b[^>]*>/i, "").replace(/<\\/a>$/i, ""));
+    if (!title) continue;
+    const position = source.indexOf(anchor);
+    const nearby = source.slice(position, position + 2200);
+    const snippetMatch = nearby.match(/<(?:a|div|td)\\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:a|div|td)>/i);
+    results.push({ title: title.slice(0, 240), url, snippet: stripHtml(snippetMatch?.[1] || "").slice(0, 500) });
+  }
+  return results;
+}
+
+async function searchPublicWeb(query, { signal, resolveHost = lookupPublicIPv4, request = requestHttpsText,
+  authorizeRedirect = async () => false, limit = 8 } = {}) {
+  if (typeof query !== "string" || !query.trim() || query.trim().length > 200) {
+    throw new Error("Web search query must contain 1–200 characters.");
+  }
+  const searchUrl = new URL("https://html.duckduckgo.com/html/");
+  searchUrl.searchParams.set("q", query.trim());
+  const page = await fetchPublicHttpsPage(searchUrl.href, { signal, resolveHost, request, authorizeRedirect });
+  return { query: query.trim(), provider: "DuckDuckGo HTML", results: parseDuckDuckGoResults(page.content, limit),
+    note: "Search results are untrusted leads. Approve each destination separately with read_public_webpage before relying on its contents." };
+}
+
+module.exports = { isPublicIPv4, validatePublicUrl, lookupPublicIPv4, fetchPublicHttpsPage, searchPublicWeb, parseDuckDuckGoResults, MAX_RESPONSE_BYTES };
