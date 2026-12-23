@@ -135,7 +135,40 @@ async function addAuthorizedFolder() {
   finally { button.disabled = false; }
 }
 
-async function openWorkspace() {
+
+async function refreshRecoverySnapshots() {
+  const list = $("recovery-list");
+  list.replaceChildren();
+  try {
+    const snapshots = await window.localcoder.listRecoverySnapshots();
+    if (!snapshots.length) { list.textContent = "No recovery snapshots for this workspace."; return; }
+    for (const snapshot of snapshots) {
+      const row = document.createElement("div"); row.className = "recovery-item";
+      const details = document.createElement("div"); details.className = "recovery-details";
+      const title = document.createElement("strong");
+      title.textContent = snapshot.createdAt ? new Date(snapshot.createdAt).toLocaleString() : "Snapshot unavailable";
+      const files = document.createElement("small");
+      files.textContent = snapshot.unavailable ? "Snapshot manifest could not be read." :
+        snapshot.files.map(file => (file.existedBefore ? "Restore: " : "Remove: ") + file.path).join(" · ");
+      details.append(title, files);
+      const restore = document.createElement("button"); restore.className = "secondary-button";
+      restore.textContent = "Restore"; restore.disabled = Boolean(snapshot.unavailable || !snapshot.fileCount);
+      restore.addEventListener("click", async () => {
+        restore.disabled = true;
+        try {
+          const result = await window.localcoder.restoreRecoverySnapshot(snapshot.id);
+          if (result.cancelled) return;
+          addMessage("Restored " + result.restored.length + " file(s): " + result.restored.join(", ") +
+            (result.alreadyRestored ? "\\nAlready restored: " + result.alreadyRestored : ""), "assistant");
+          await renderTree("."); await refreshRecoverySnapshots();
+        } catch (error) { addMessage("Could not restore snapshot: " + error.message, "assistant"); }
+        finally { restore.disabled = false; }
+      });
+      row.append(details, restore); list.append(row);
+    }
+  } catch (error) { list.textContent = "Could not load recovery snapshots: " + error.message; }
+}
+\nasync function openWorkspace() {
   try {
     const workspace = await window.localcoder.chooseWorkspace();
     if (!workspace) return;
@@ -396,6 +429,8 @@ $("run-agent").addEventListener("click", runAgent);
 $("resume-agent").addEventListener("click", resumeAgent);
 $("cancel-agent").addEventListener("click", cancelAgent);
 agentProgressUnsubscribe = window.localcoder.onAgentProgress(showAgentProgress);
+$("view-recovery").addEventListener("click", async () => { $("recovery-panel").hidden = !$("recovery-panel").hidden; if (!$("recovery-panel").hidden) await refreshRecoverySnapshots(); });
+$("refresh-recovery").addEventListener("click", refreshRecoverySnapshots);
 $("fix-failure").addEventListener("click", async () => {
   const task = "The project's test or check command failed. Diagnose the output and propose a minimal fix. Do not claim tests pass unless verified.\n\n" + lastTestOutput.slice(-16000);
   await requestProposal(task);

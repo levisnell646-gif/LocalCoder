@@ -125,3 +125,54 @@ test("a failed multi-file apply rolls back files already written", async () => {
     await fs.rm(base, { recursive: true, force: true });
   }
 });
+
+test("recovery restore restores originals and removes files created by the proposal", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-restore-"));
+  const workspace = path.join(base, "workspace");
+  const store = new RecoveryStore(path.join(base, "recovery"));
+  await fs.mkdir(workspace, { recursive: true });
+  await fs.writeFile(path.join(workspace, "existing.txt"), "after");
+  await fs.writeFile(path.join(workspace, "new.txt"), "new file");
+  try {
+    const snapshot = await store.save({ workspaceRoot: workspace, files: [
+      { path: "existing.txt", content: "after", originalContent: Buffer.from("before") },
+      { path: "new.txt", content: "new file", originalContent: null }
+    ] });
+    const restored = await store.restore(snapshot.id, { workspaceRoot: workspace });
+    assert.deepEqual(restored.restored, ["existing.txt", "new.txt"]);
+    assert.equal(await fs.readFile(path.join(workspace, "existing.txt"), "utf8"), "before");
+    await assert.rejects(fs.access(path.join(workspace, "new.txt")));
+    const repeated = await store.restore(snapshot.id, { workspaceRoot: workspace });
+    assert.equal(repeated.restored.length, 0);
+    assert.equal(repeated.alreadyRestored, 2);
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});
+
+test("recovery restore refuses all changes if any target was edited after the snapshot", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-restore-conflict-"));
+  const workspace = path.join(base, "workspace");
+  const store = new RecoveryStore(path.join(base, "recovery"));
+  await fs.mkdir(workspace, { recursive: true });
+  await fs.writeFile(path.join(workspace, "one.txt"), "after-one");
+  await fs.writeFile(path.join(workspace, "two.txt"), "user-edit");
+  try {
+    const snapshot = await store.save({ workspaceRoot: workspace, files: [
+      { path: "one.txt", content: "after-one", originalContent: Buffer.from("before-one") },
+      { path: "two.txt", content: "after-two", originalContent: Buffer.from("before-two") }
+    ] });
+    await assert.rejects(store.restore(snapshot.id, { workspaceRoot: workspace }), /changed after the snapshot/);
+    assert.equal(await fs.readFile(path.join(workspace, "one.txt"), "utf8"), "after-one");
+    assert.equal(await fs.readFile(path.join(workspace, "two.txt"), "utf8"), "user-edit");
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});
+
+test("recovery restore is bound to the original workspace", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-restore-root-"));
+  const workspace = path.join(base, "workspace"), other = path.join(base, "other");
+  await fs.mkdir(workspace, { recursive: true }); await fs.mkdir(other, { recursive: true });
+  try {
+    const store = new RecoveryStore(path.join(base, "recovery"));
+    const snapshot = await store.save({ workspaceRoot: workspace, files: [{ path: "new.txt", content: "after", originalContent: null }] });
+    await assert.rejects(store.restore(snapshot.id, { workspaceRoot: other }), /different workspace/);
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});

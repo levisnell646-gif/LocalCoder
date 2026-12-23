@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld("localcoder", {
   },
   applyProposal: token => ipcRenderer.invoke("agent:apply", token),
   discardProposal: token => ipcRenderer.invoke("agent:discard", token),
+  listRecoverySnapshots: () => ipcRenderer.invoke("recovery:list"),
+  restoreRecoverySnapshot: id => ipcRenderer.invoke("recovery:restore", id),
   runCommand: command => ipcRenderer.invoke("terminal:run", command),
   installDependencies: () => ipcRenderer.invoke("dependencies:install"),
   listAuthorizedFolders: () => ipcRenderer.invoke("folders:list"),

@@ -218,6 +218,24 @@ ipcMain.handle("agent:apply", async (_event, token) => {
   return result;
 });
 ipcMain.handle("agent:discard", async (_event, token) => agentEngine.discard(token));
+ipcMain.handle("recovery:list", async () => {
+  if (!workspaceRoot || !agentEngine.recoveryStore) return [];
+  return agentEngine.recoveryStore.list({ workspaceRoot });
+});
+ipcMain.handle("recovery:restore", async (_event, id) => {
+  if (!workspaceRoot || !agentEngine.recoveryStore) throw new Error("Choose a workspace first.");
+  const snapshot = (await agentEngine.recoveryStore.list({ workspaceRoot })).find(item => item.id === id);
+  if (!snapshot || snapshot.unavailable || !snapshot.fileCount) throw new Error("That recovery snapshot is unavailable.");
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Cancel", "Restore original files"], defaultId: 0, cancelId: 0,
+    title: "Restore this recovery snapshot?",
+    message: "Restore " + snapshot.fileCount + " file(s) to their original state?",
+    detail: snapshot.files.map(item => (item.existedBefore ? "Restore " : "Remove newly created ") + item.path).join("\\n") +
+      "\\n\\nRestoration is refused if a file changed after the snapshot."
+  });
+  if (answer.response !== 1) return { cancelled: true, restored: [] };
+  return agentEngine.recoveryStore.restore(id, { workspaceRoot, authorizedRoots: await folderPermissions.list() });
+});
 
 ipcMain.handle("dependencies:install", async () => {
   const root = insideWorkspace(".");
