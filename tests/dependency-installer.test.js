@@ -23,8 +23,7 @@ test("dependency installation uses a fixed npm install command in the selected d
     const result = await runNpmInstall({ root, platform: "linux", spawnImpl });
     assert.equal(observed.program, "npm");
     assert.deepEqual(observed.args, ["install"]);
-    const normalizePath = value => process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
-    assert.equal(normalizePath(observed.options.cwd), normalizePath(root));
+    assert.equal(observed.options.cwd, await fs.realpath(root));
     assert.equal(observed.options.shell, false);
     assert.equal(result.code, 0);
     assert.match(result.output, /installed/);
