@@ -33,12 +33,13 @@ async function resolveInside(root, relativePath, allowMissing = false) {
   return absolute;
 }
 
-async function walkFiles(root, start = ".") {
+async function walkFiles(root, start = ".", maxFiles = MAX_SEARCH_FILES) {
   const base = await resolveInside(root, start);
   const queue = [{ absolute: base, relative: start === "." ? "" : start.replace(/\\/g, "/") }];
   const files = [];
   let visited = 0;
-  while (queue.length && files.length < MAX_SEARCH_FILES && visited < 500) {
+  const fileLimit = Math.max(0, Math.min(MAX_SEARCH_FILES, Number.isInteger(maxFiles) ? maxFiles : MAX_SEARCH_FILES));
+  while (queue.length && files.length < fileLimit && visited < 500) {
     const current = queue.shift();
     visited += 1;
     const entries = await fs.readdir(current.absolute, { withFileTypes: true });
@@ -142,7 +143,9 @@ class ToolExecutor {
     const roots = await listAccessibleRoots(workspaceRoot, await this.currentAuthorizedRoots());
     const discovered = [];
     for (const item of roots) {
-      const files = await walkFiles(item.path);
+      const remaining = MAX_SEARCH_FILES - discovered.length;
+      if (remaining <= 0) break;
+      const files = await walkFiles(item.path, ".", remaining);
       discovered.push(...files.map(file => ({ ...file, path: item.prefix ? item.prefix + "/" + file.path : file.path })));
     }
     return discovered.slice(0, MAX_SEARCH_FILES);

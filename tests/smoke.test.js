@@ -43,3 +43,16 @@ test("additional folder permissions are wired through native dialogs and the pre
   assert.match(renderer, /renderAuthorizedFolders/);
   assert.match(html, /id="authorized-folder-list"/);
 });
+
+
+test("approved writes create recovery snapshots and protect LocalCoder private app data", async () => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const main = await fs.readFile(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  const engine = await fs.readFile(path.join(__dirname, "..", "src", "agent", "agent-engine.js"), "utf8");
+  const renderer = await fs.readFile(path.join(__dirname, "..", "src", "renderer.js"), "utf8");
+  assert.match(main, /recoveryDirectory/);
+  assert.match(main, /protectedRoots/);
+  assert.match(engine, /recoveryStore\.save/);
+  assert.match(renderer, /Recovery snapshot saved/);
+});

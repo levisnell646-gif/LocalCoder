@@ -6,9 +6,13 @@ const { AgentEngine } = require("./agent/agent-engine");
 const { AgentRuntime } = require("./agent/agent-runtime");
 const { TaskStore } = require("./agent/task-store");
 const { runNpmInstall } = require("./permissions/dependency-installer");
-const { FolderPermissionStore } = require("./permissions/folder-permissions");
-const agentEngine = new AgentEngine();
-const folderPermissions = new FolderPermissionStore(path.join(app.getPath("userData"), "permissions", "authorized-folders.json"));
+const { FolderPermissionStore, pathsOverlap, resolveCanonicalPath } = require("./permissions/folder-permissions");
+const userDataDirectory = app.getPath("userData");
+const agentEngine = new AgentEngine({ recoveryDirectory: path.join(userDataDirectory, "recovery") });
+const folderPermissions = new FolderPermissionStore(
+  path.join(userDataDirectory, "permissions", "authorized-folders.json"),
+  { protectedRoots: [userDataDirectory] }
+);
 let mainWindow;
 let workspaceRoot = null;
 const activeAgentRuntimes = new Map();
@@ -52,9 +56,14 @@ function insideWorkspace(candidate) {
 }
 
 ipcMain.handle("workspace:choose", async () => {
+  await fs.mkdir(userDataDirectory, { recursive: true });
   const result = await dialog.showOpenDialog(mainWindow, { properties: ["openDirectory", "createDirectory"] });
   if (result.canceled || !result.filePaths[0]) return null;
-  workspaceRoot = await fs.realpath(result.filePaths[0]);
+  const selectedRoot = await fs.realpath(result.filePaths[0]);
+  if (pathsOverlap(selectedRoot, await resolveCanonicalPath(userDataDirectory))) {
+    throw new Error("LocalCoder private application data cannot be opened as a coding workspace.");
+  }
+  workspaceRoot = selectedRoot;
   return { path: workspaceRoot, name: path.basename(workspaceRoot) };
 });
 

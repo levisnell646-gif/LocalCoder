@@ -377,7 +377,8 @@ $("approve-proposal").addEventListener("click", async () => {
     const result = await window.localcoder.applyProposal(pendingProposalToken);
     pendingProposalToken = null;
     $("proposal-panel").hidden = true;
-    addMessage("Applied " + result.applied.length + " file change(s): " + result.applied.join(", "), "assistant");
+    addMessage("Applied " + result.applied.length + " file change(s): " + result.applied.join(", ") +
+      (result.recoverySnapshot ? "\nRecovery snapshot saved: " + result.recoverySnapshot.id : ""), "assistant");
     await renderTree(".");
   } catch (error) { addMessage("Could not apply proposal: " + error.message, "assistant"); }
   finally { $("approve-proposal").disabled = false; }

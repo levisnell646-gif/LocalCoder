@@ -15,6 +15,23 @@ function pathsOverlap(a,b) {
   const inside=value=>value===""||(!value.startsWith("..")&&!path.isAbsolute(value));
   return inside(lr)||inside(rl);
 }
+async function resolveCanonicalPath(value) {
+  if(typeof value!=="string"||!value.trim()) throw new Error("A valid folder path is required.");
+  let cursor=path.resolve(value);
+  const missing=[];
+  while(true) {
+    try {
+      const real=await fs.realpath(cursor);
+      return path.resolve(real,...missing.reverse());
+    } catch(error) {
+      if(!["ENOENT","ENOTDIR"].includes(error.code)) throw error;
+      const parent=path.dirname(cursor);
+      if(parent===cursor) throw error;
+      missing.push(path.basename(cursor));
+      cursor=parent;
+    }
+  }
+}
 async function resolveAtRoot(root,relativePath,allowMissing=false) {
   const realRoot=await fs.realpath(root);
   const safe=!relativePath||relativePath==="."?"":validateRelativePath(relativePath);
@@ -58,9 +75,11 @@ async function listAccessibleRoots(workspaceRoot,authorizedRoots=[]) {
   return roots;
 }
 class FolderPermissionStore {
-  constructor(filePath) {
+  constructor(filePath, { protectedRoots = [] } = {}) {
     if(typeof filePath!=="string"||!filePath) throw new Error("A folder-permission storage path is required.");
-    this.filePath=path.resolve(filePath); this.writeQueue=Promise.resolve();
+    this.filePath=path.resolve(filePath);
+    this.protectedRoots=Array.isArray(protectedRoots)?protectedRoots.map(value=>path.resolve(value)):[];
+    this.writeQueue=Promise.resolve();
   }
   async readState() {
     try {
@@ -82,10 +101,15 @@ class FolderPermissionStore {
   }
   async list() {
     const state=await this.readState(), valid=[];
+    const protectedRoots=[];
+    for(const value of this.protectedRoots) {
+      try { protectedRoots.push(await resolveCanonicalPath(value)); } catch {}
+    }
     for(const folder of state.folders) {
       try {
         const real=await fs.realpath(folder.path), stat=await fs.stat(real);
-        if(stat.isDirectory()) valid.push({...folder,path:real,name:path.basename(real)||real});
+        if(!stat.isDirectory()||protectedRoots.some(root=>pathsOverlap(real,root))) continue;
+        valid.push({...folder,path:real,name:path.basename(real)||real});
       } catch {}
     }
     return valid;
@@ -95,6 +119,10 @@ class FolderPermissionStore {
       if(typeof selectedPath!=="string"||!selectedPath.trim()) throw new Error("Choose a folder to authorize.");
       const real=await fs.realpath(selectedPath), stat=await fs.stat(real);
       if(!stat.isDirectory()) throw new Error("Only directories can be authorized.");
+      for(const protectedRoot of this.protectedRoots) {
+        const protectedReal=await resolveCanonicalPath(protectedRoot);
+        if(pathsOverlap(real,protectedReal)) throw new Error("This folder overlaps LocalCoder private application data and cannot be authorized.");
+      }
       if(workspaceRoot) {
         const workspace=await fs.realpath(workspaceRoot);
         if(pathsOverlap(real,workspace)) throw new Error("This folder overlaps the selected workspace. The workspace already has access, so choose a separate folder.");
@@ -119,4 +147,4 @@ class FolderPermissionStore {
     const next=this.writeQueue.then(operation); this.writeQueue=next.catch(()=>{}); return next;
   }
 }
-module.exports={FolderPermissionStore,resolveAccessiblePath,listAccessibleRoots,MAX_AUTHORIZED_FOLDERS,pathsOverlap,EXTERNAL_PREFIX};
+module.exports={FolderPermissionStore,resolveAccessiblePath,listAccessibleRoots,MAX_AUTHORIZED_FOLDERS,pathsOverlap,resolveCanonicalPath,EXTERNAL_PREFIX};

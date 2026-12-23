@@ -143,3 +143,37 @@ test("agent can discover authorized-folder aliases and cannot propose replacing 
     }), /folder root is not a file/);
   } finally { await fs.rm(base, { recursive: true, force: true }); }
 });
+
+
+test("folder permission store blocks private app data and filters previously saved grants", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-protected-data-"));
+  const workspace = path.join(base, "workspace");
+  const protectedRoot = path.join(base, "localcoder-data");
+  const nested = path.join(protectedRoot, "tasks");
+  await fs.mkdir(workspace);
+  await fs.mkdir(nested, { recursive: true });
+  try {
+    const settings = path.join(base, "settings.json");
+    await fs.writeFile(settings, JSON.stringify({
+      version: 1,
+      folders: [{ id: "legacy-private", path: nested, name: "tasks", addedAt: new Date().toISOString() }]
+    }));
+    const store = new FolderPermissionStore(settings, { protectedRoots: [protectedRoot] });
+    assert.deepEqual(await store.list(), []);
+    await assert.rejects(store.add(nested, workspace), /private application data/);
+    await assert.rejects(store.add(base, workspace), /private application data/);
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});
+
+test("protected app-data paths are canonicalized even before the protected directory exists", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-protected-canonical-"));
+  const workspace = path.join(base, "workspace");
+  const protectedRoot = path.join(base, "app-data-not-created-yet");
+  const candidate = path.join(protectedRoot, "tasks");
+  await fs.mkdir(workspace);
+  await fs.mkdir(candidate, { recursive: true });
+  try {
+    const store = new FolderPermissionStore(path.join(base, "settings.json"), { protectedRoots: [protectedRoot] });
+    await assert.rejects(store.add(candidate, workspace), /private application data/);
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});

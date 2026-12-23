@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { RecoveryStore } = require("../permissions/recovery-store");
 
 const MAX_CONTEXT_FILES = 16;
 const MAX_FILE_BYTES = 40_000;
@@ -176,7 +177,10 @@ function buildPrompt(request, files) {
 }
 
 class AgentEngine {
-  constructor() { this.pending = new Map(); }
+  constructor({ recoveryDirectory = null } = {}) {
+    this.pending = new Map();
+    this.recoveryStore = recoveryDirectory ? new RecoveryStore(recoveryDirectory) : null;
+  }
 
   async propose({ root, model, request }) {
     if (typeof model !== "string" || !model.trim()) throw new Error("Select a local model first.");
@@ -266,6 +270,9 @@ class AgentEngine {
       validated.push({ ...item, targetRoot, absolute, originalContent });
     }
 
+    const recoverySnapshot = this.recoveryStore
+      ? await this.recoveryStore.save({ workspaceRoot, files: validated })
+      : null;
     const written = [];
     try {
       for (const item of validated) {
@@ -302,7 +309,7 @@ class AgentEngine {
       throw new Error("Applying the proposal failed." + rollbackMessage + " " + error.message);
     }
     this.pending.delete(token);
-    return { applied: validated.map(item => item.displayPath || item.path) };
+    return { applied: validated.map(item => item.displayPath || item.path), recoverySnapshot };
   }
 }
 
