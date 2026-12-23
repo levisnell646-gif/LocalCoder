@@ -54,6 +54,10 @@ npm run benchmark:agent -- qwen3:4b
 
 The benchmark creates a temporary project with an intentionally failing multiplication function and two tests. LocalCoder must inspect it, stage a code proposal, validate that proposal in a disposable copy after a separate test-command approval, and apply it only to the temporary fixture. It then runs the fixture tests again and prints a JSON report with elapsed time, tool calls, validation and test results. The temporary files are removed automatically; pass `--keep` after the model name to retain them for inspection. The default model is `qwen3:4b`, overridable with `LOCALCODER_MODEL` or a model argument. This benchmark checks one controlled task, not general coding ability or production reliability.
 
+## Optional public documentation access
+
+The multi-step agent has an opt-in **Allow public web research** control. When enabled, every URL and every redirect still requires an individual native confirmation. Requests are read-only HTTPS GETs pinned to a vetted public IPv4 address, limited to standard port 443, 512 KB of uncompressed text, and three redirects. Local/private/reserved addresses, embedded credentials, unsupported content types, compressed responses, binary downloads and execution are blocked. Page contents are treated as untrusted data. This is a documentation-reading capability, not unrestricted internet access or a general download manager.
+
 ## Agent core
 
 The main-process API exposes \`localcoder.runAgent({ model, request, allowTests })\` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets \`allowTests: true\`; only fixed commands for npm, Python pytest, Cargo, Go, Maven, and dotnet are permitted by the executor. Proposed changes are not written by the tool loop.

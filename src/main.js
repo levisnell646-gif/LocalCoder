@@ -38,6 +38,17 @@ async function runAgentWithProgress(runtime, operation) {
   }
 }
 
+async function approveAgentNetwork(request) {
+  const url = typeof request?.url === "string" ? request.url : "an unknown URL";
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Cancel", "Fetch this page"], defaultId: 0, cancelId: 0,
+    title: "Approve public web request?",
+    message: "Allow LocalCoder to read " + url + "?",
+    detail: "This is a read-only HTTPS request. The page is limited to 512 KB of text. Local/private/reserved addresses, nonstandard ports, binary downloads and execution are blocked. Redirects require separate approval."
+  });
+  return answer.response === 1;
+}
+
 async function approveAgentCommand(request) {
   const command = typeof request?.command === "string" ? request.command : "an unknown command";
   const purpose = request?.purpose === "project-script" ? "project script" :
@@ -163,9 +174,9 @@ ipcMain.handle("agent:run", async (_event, payload) => {
   const runtime = new AgentRuntime({
     root: workspaceRoot, model: payload.model,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
-    allowTests: payload.allowTests === true, proposalEngine: agentEngine,
+    allowTests: payload.allowTests === true, allowNetwork: payload.allowNetwork === true, proposalEngine: agentEngine,
     authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list(),
-    commandApprovalProvider: approveAgentCommand
+    commandApprovalProvider: approveAgentCommand, networkApprovalProvider: approveAgentNetwork
   });
   return runAgentWithProgress(runtime, options => runtime.run(payload.request, options));
 });
@@ -176,9 +187,9 @@ ipcMain.handle("agent:resume", async (_event, payload) => {
   const runtime = new AgentRuntime({
     root: workspaceRoot, model: payload.model,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
-    allowTests: payload.allowTests === true, proposalEngine: agentEngine,
+    allowTests: payload.allowTests === true, allowNetwork: payload.allowNetwork === true, proposalEngine: agentEngine,
     authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list(),
-    commandApprovalProvider: approveAgentCommand
+    commandApprovalProvider: approveAgentCommand, networkApprovalProvider: approveAgentNetwork
   });
   return runAgentWithProgress(runtime, options => runtime.resume(payload.taskId, options));
 });

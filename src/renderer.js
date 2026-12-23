@@ -46,7 +46,7 @@ async function resumeAgent() {
   $("run-agent").disabled = true;
   $("cancel-agent").hidden = false;
   try {
-    const result = await window.localcoder.resumeAgent({ model, taskId: resumableTaskId, allowTests: $("allow-agent-tests").checked });
+    const result = await window.localcoder.resumeAgent({ model, taskId: resumableTaskId, allowTests: $("allow-agent-tests").checked, allowNetwork: $("allow-agent-network").checked });
     updateResumeControl(result.task);
     if (result.reviewProposal) renderProposal(result.reviewProposal);
     addMessage((result.summary || "Resumed task stopped with status: " + result.status) +
@@ -350,7 +350,7 @@ async function runAgent() {
   $("send-button").disabled = true;
   $("cancel-agent").hidden = false;
   try {
-    const result = await window.localcoder.runAgent({ model, request: message, allowTests: $("allow-agent-tests").checked });
+    const result = await window.localcoder.runAgent({ model, request: message, allowTests: $("allow-agent-tests").checked, allowNetwork: $("allow-agent-network").checked });
     updateResumeControl(result.task);
     if (result.reviewProposal) {
       addMessage(result.summary || "The agent prepared changes for review. Nothing has been written.", "assistant");

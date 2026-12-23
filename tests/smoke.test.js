@@ -97,3 +97,21 @@ test("recovery browser and restore are connected through the native confirmation
   assert.match(html, /id="view-recovery"/);
   assert.match(html, /id="recovery-list"/);
 });
+
+
+test("public web research is opt-in and protected by per-URL native approval", async () => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const main = await fs.readFile(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  const runtime = await fs.readFile(path.join(__dirname, "..", "src", "agent", "agent-runtime.js"), "utf8");
+  const renderer = await fs.readFile(path.join(__dirname, "..", "src", "renderer.js"), "utf8");
+  const html = await fs.readFile(path.join(__dirname, "..", "src", "index.html"), "utf8");
+  const registry = require("../src/agent/tool-registry");
+  assert.ok(registry.getTool("read_public_webpage"));
+  assert.match(main, /approveAgentNetwork/);
+  assert.match(main, /Fetch this page/);
+  assert.match(runtime, /allowNetwork === true/);
+  assert.match(runtime, /networkApproval: this.allowNetwork/);
+  assert.match(renderer, /allow-agent-network/);
+  assert.match(html, /Allow public web research/);
+});
