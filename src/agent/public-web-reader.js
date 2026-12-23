@@ -34,8 +34,11 @@ function validatePublicUrl(value) {
   if (url.username || url.password) throw new Error("URLs containing embedded credentials are not allowed.");
   if (url.port) throw new Error("Only the standard HTTPS port is allowed.");
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  const addressHost = host.replace(/^\[/, "").replace(/\]$/, "");
   if (!host.includes(".") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
-      host.endsWith(".internal") || net.isIP(host)) {
+      host.endsWith(".internal") || host.endsWith(".lan") || host.endsWith(".home") ||
+      host.endsWith(".home.arpa") || host.endsWith(".corp") || host.endsWith(".intranet") ||
+      net.isIP(addressHost)) {
     throw new Error("Only public DNS hostnames are allowed; local, private and IP-literal addresses are blocked.");
   }
   url.hash = "";

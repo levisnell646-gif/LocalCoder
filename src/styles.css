@@ -38,3 +38,5 @@
 
 .agent-network-approval{display:flex;align-items:center;gap:6px;color:#9aa8bd;font-size:10px;max-width:155px;line-height:1.35}
 .agent-network-approval input{accent-color:#9bb9e9}
+
+.chat-tools{flex-wrap:wrap}
