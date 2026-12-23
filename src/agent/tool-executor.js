@@ -300,6 +300,17 @@ class ToolExecutor {
     if (this.taskState) {
       this.taskState.recordAction({ type: "tool", tool: name, arguments: args, success: true });
       this.taskState.recordObservation({ type: "tool_result", tool: name, result });
+      if (name === "propose_changes" || name === "propose_edits") {
+        this.taskState.recordObservation({
+          type: "proposal_staged",
+          summary: this.proposal.summary,
+          files: this.proposal.changes.map(change => ({
+            path: change.path,
+            contentExcerpt: change.content.slice(0, 6000),
+            contentLength: change.content.length
+          }))
+        });
+      }
     }
     return result;
   }
