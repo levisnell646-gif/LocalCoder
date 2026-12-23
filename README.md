@@ -44,6 +44,16 @@ npm test
 npm run check
 \`\`\`
 
+## Live Ollama agent benchmark
+
+Run a controlled end-to-end coding task against the model installed in your local Ollama instance:
+
+\`\`\`powershell
+npm run benchmark:agent -- qwen3:4b
+\`\`\`
+
+The benchmark creates a temporary project with an intentionally failing multiplication function and two tests. LocalCoder must inspect it, stage a code proposal, validate that proposal in a disposable copy after a separate test-command approval, and apply it only to the temporary fixture. It then runs the fixture tests again and prints a JSON report with elapsed time, tool calls, validation and test results. The temporary files are removed automatically; pass `--keep` after the model name to retain them for inspection. The default model is `qwen3:4b`, overridable with `LOCALCODER_MODEL` or a model argument. This benchmark checks one controlled task, not general coding ability or production reliability.
+
 ## Agent core
 
 The main-process API exposes \`localcoder.runAgent({ model, request, allowTests })\` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets \`allowTests: true\`; only fixed commands for npm, Python pytest, Cargo, Go, Maven, and dotnet are permitted by the executor. Proposed changes are not written by the tool loop.
