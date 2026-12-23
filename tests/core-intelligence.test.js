@@ -680,7 +680,7 @@ test("new file proposals can target nested directories that do not exist yet", a
       changes: [{ path: "src/new/deep/helper.js", content: "module.exports = 7;" }]
     });
     assert.equal(proposal.stagedForHumanReview, true);
-    assert.deepEqual(proposal.files.map(file => file.split(String.fromCharCode(92)).join("/")
+    assert.deepEqual(proposal.files.map(file => file.split(String.fromCharCode(92)).join("/")), ["src/new/deep/helper.js"]);
     await assert.rejects(fs.access(path.join(root, "src", "new", "deep", "helper.js")));
     const engine = new (require("../src/agent/agent-engine").AgentEngine)();
     const token = "nested-apply-test";
@@ -689,7 +689,7 @@ test("new file proposals can target nested directories that do not exist yet", a
       expiresAt: Date.now() + 60000
     });
     const applied = await engine.apply(token);
-    assert.deepEqual(applied.applied.map(file => file.split(String.fromCharCode(92)).join("/")
+    assert.deepEqual(applied.applied.map(file => file.split(String.fromCharCode(92)).join("/")), ["src/new/deep/helper.js"]);
     assert.equal(await fs.readFile(path.join(root, "src", "new", "deep", "helper.js"), "utf8"), "module.exports = 7;");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
