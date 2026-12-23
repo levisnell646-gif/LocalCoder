@@ -29,6 +29,7 @@ class AgentRuntime {
   async run(request, options = {}) {
     const controller = new AbortController();
     this.activeController = controller;
+    try {
     const draft = createObjectiveDraft(request);
     const callerEvent = options.onEvent;
     this.activeTaskId = draft.id;
@@ -69,12 +70,20 @@ class AgentRuntime {
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
+    } finally {
+      if (this.activeController === controller) {
+        this.activeController = null;
+        this.activeTaskId = null;
+      }
+    }
   }
 
   async resume(taskId, options = {}) {
     if (!this.taskStore) throw new Error("Task persistence is not configured.");
     const controller = new AbortController();
     this.activeController = controller;
+    this.activeTaskId = taskId;
+    try {
     const snapshot = await this.taskStore.load(taskId);
     const objective = snapshot.objective;
     if (!objective || typeof objective.originalRequest !== "string") throw new Error("Saved task objective is invalid.");
@@ -99,6 +108,12 @@ class AgentRuntime {
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
+    } finally {
+      if (this.activeController === controller) {
+        this.activeController = null;
+        this.activeTaskId = null;
+      }
+    }
   }
 
   async listResumableTasks() {

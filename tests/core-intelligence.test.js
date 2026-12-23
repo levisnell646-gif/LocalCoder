@@ -72,8 +72,8 @@ test("orchestrator completes a tool loop and returns an approval-gated proposal"
     const decisions = [
       { type: "tool_call", tool: "read_file", arguments: { path: "index.js" } },
       { type: "tool_call", tool: "propose_changes", arguments: { summary: "Add greeting helper and tests", changes: [
-        { path: "greeting.js", content: "function greet(name = '') { return 'Hello, ' + name + '!'; }\\nmodule.exports = greet;\\n" },
-        { path: "greeting.test.js", content: "const test = require('node:test');\\nconst assert = require('node:assert/strict');\\nconst greet = require('./greeting');\\ntest('normal input', () => assert.equal(greet('A'), 'Hello, A!'));\\ntest('empty input', () => assert.equal(greet(''), 'Hello, !'));\\n" }
+        { path: "greeting.js", content: `function greet(name = '') { return 'Hello, ' + name + '!'; }\nmodule.exports = greet;\n` },
+        { path: "greeting.test.js", content: `const test = require('node:test');\nconst assert = require('node:assert/strict');\nconst greet = require('./greeting');\ntest('normal input', () => assert.equal(greet('A'), 'Hello, A!'));\ntest('empty input', () => assert.equal(greet(''), 'Hello, !'));\n` }
       ] } },
       { type: "final", summary: "The greeting helper and tests are prepared for review.", acceptanceEvidence: [
         { criterionId: "AC-1", status: "passed", evidence: "module.exports = greet;" },
@@ -574,9 +574,98 @@ test("runtime refuses to resume a task from a different workspace", async () => 
     const { AgentRuntime } = require("../src/agent/agent-runtime");
     const runtime = new AgentRuntime({ root, taskDirectory: storage, modelAdapter: {} });
     await assert.rejects(runtime.resume(task.id), /different or unverified workspace/);
+    assert.equal(runtime.activeController, null);
+    assert.equal(runtime.cancel(task.id), false);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(foreign, { recursive: true, force: true });
     await fs.rm(storage, { recursive: true, force: true });
   }
+});
+
+test("runtime clears its cancellation handle after a completed run", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-cleanup-"));
+  try {
+    const { AgentRuntime } = require("../src/agent/agent-runtime");
+    const { establishObjective } = require("../src/agent/objective-engine");
+    const runtime = new AgentRuntime({
+      root,
+      modelAdapter: {
+        async analyzeObjective(draft) {
+          return establishObjective(draft, {
+            canonicalObjective: "Inspect this workspace.",
+            requirements: [], constraints: [], exclusions: [], ambiguities: [],
+            acceptanceCriteria: [{ id: "AC-1", description: "The workspace is inspected.", verification: "Provide observed evidence." }]
+          });
+        },
+        async respond() {
+          return { type: "final", summary: "Not verified.", acceptanceEvidence: [{ criterionId: "AC-1", status: "unverified", evidence: "No observed evidence." }] };
+        }
+      }
+    });
+    const result = await runtime.run("Explain the workspace.");
+    assert.equal(result.status, "partially_completed");
+    assert.equal(runtime.activeController, null);
+    assert.equal(runtime.activeTaskId, null);
+    assert.equal(runtime.cancel(result.task.id), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("runtime clears its cancellation handle when objective analysis fails", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-runtime-error-cleanup-"));
+  try {
+    const { AgentRuntime } = require("../src/agent/agent-runtime");
+    const runtime = new AgentRuntime({ root, modelAdapter: { async analyzeObjective() { throw new Error("model unavailable"); } } });
+    await assert.rejects(runtime.run("Explain the workspace."), /model unavailable/);
+    assert.equal(runtime.activeController, null);
+    assert.equal(runtime.activeTaskId, null);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+ 
+test("orchestrator recovers when the model invents an acceptance criterion ID", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-invalid-evidence-"));
+  try {
+    await fs.writeFile(path.join(root, "README.md"), "Workspace overview.\\n");
+    const taskObjective = establishObjective(createObjectiveDraft("Explain this workspace."), {
+      canonicalObjective: "Explain this workspace.",
+      requirements: [], constraints: [], exclusions: [], ambiguities: [],
+      acceptanceCriteria: [{ id: "AC-1", description: "The workspace is inspected.", verification: "Use observed workspace evidence." }]
+    });
+    let calls = 0;
+    const model = {
+      async respond() {
+        calls += 1;
+        if (calls === 1) return { type: "final", summary: "Done.", acceptanceEvidence: [
+          { criterionId: "AC-99", status: "passed", evidence: "invented" }
+        ] };
+        if (calls === 2) return { type: "tool_call", tool: "list_files", arguments: {} };
+        return { type: "final", summary: "The workspace was inspected.", acceptanceEvidence: [
+          { criterionId: "AC-1", status: "passed", evidence: "README.md" }
+        ] };
+      }
+    };
+    const executor = new ToolExecutor({ root });
+    const result = await new AgentOrchestrator({ model, executor }).run(taskObjective);
+    assert.equal(calls, 3);
+    assert.equal(result.status, "completed");
+    assert.ok(result.task.observations.some(item => item.type === "invalid_model_evidence"));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("proposal staging rejects malformed CommonJS JavaScript without executing it", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-syntax-"));
+  try {
+    const executor = new ToolExecutor({ root });
+    await assert.rejects(executor.execute("propose_changes", {
+      summary: "Add malformed utility",
+      changes: [{ path: "text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' '; }" }]
+    }), /JavaScript syntax error/);
+    assert.equal(executor.proposal, null);
+    const valid = await executor.execute("propose_changes", {
+      summary: "Add valid utility",
+      changes: [{ path: "text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' ').trim(); }\nmodule.exports = { normalizeWhitespace };\n" }]
+    });
+    assert.equal(valid.stagedForHumanReview, true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
