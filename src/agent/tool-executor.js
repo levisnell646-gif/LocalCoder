@@ -3,6 +3,7 @@ const fsSync = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
+const vm = require("node:vm");
 const { validateRelativePath } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
@@ -95,6 +96,15 @@ function runFixedCommand(root, command, timeoutMs = 120000, signal) {
         output: output + (signal?.aborted ? "\nCommand cancelled." : timedOut ? "\nCommand timed out." : "") });
     });
   });
+}
+
+function validateJavaScriptProposal(filePath, content) {
+  if (!/\.(?:js|cjs)$/i.test(filePath)) return;
+  // Validate CommonJS-style JavaScript without executing proposed code.
+  // ESM files are checked by the project's module-aware validation command.
+  if (/^\s*(?:import\s|export\s)/m.test(content)) return;
+  try { new vm.Script(content, { filename: filePath }); }
+  catch (error) { throw new Error("JavaScript syntax error in " + filePath + ": " + error.message); }
 }
 
 class ToolExecutor {
@@ -273,6 +283,7 @@ class ToolExecutor {
           content = content.split(edit.find).join(edit.replace);
         }
         if (Buffer.byteLength(content) > 120000) throw new Error("A proposed file exceeds 120 KB.");
+        validateJavaScriptProposal(safe, content);
         changes.push({ path: safe, content });
       }
       const merged = new Map((this.proposal?.changes || []).map(item => [item.path, item]));
@@ -292,6 +303,7 @@ class ToolExecutor {
         seen.add(safe.toLowerCase());
         if (Buffer.byteLength(change.content) > 120000) throw new Error("A proposed file exceeds 120 KB.");
         await resolveInside(root, safe, true);
+        validateJavaScriptProposal(safe, change.content);
         changes.push({ path: safe, content: change.content });
       }
       this.proposal = { summary: args.summary.trim(), changes };
@@ -316,4 +328,4 @@ class ToolExecutor {
   }
 }
 
-module.exports = { ToolExecutor, resolveInside, walkFiles, runFixedCommand, terminateProcessTree };
+module.exports = { ToolExecutor, resolveInside, walkFiles, runFixedCommand, terminateProcessTree, validateJavaScriptProposal };

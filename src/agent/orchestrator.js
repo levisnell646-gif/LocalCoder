@@ -133,7 +133,23 @@ class AgentOrchestrator {
           await emit({ type: "checkpoint" });
           continue;
         }
-        const evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
+        let evidence;
+        try {
+          evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
+        } catch (error) {
+          task.recordObservation({ type: "invalid_model_evidence", summary: error.message });
+          messages.push(
+            { role: "assistant", content: JSON.stringify(decision) },
+            { role: "user", content: JSON.stringify({
+              verificationFeedback: { invalidAcceptanceEvidence: error.message },
+              instruction: "Your acceptanceEvidence was invalid. Use only the exact criterionId values supplied in the original objective, include each criterion exactly once, and use only passed, failed, or unverified. Correct the response and continue; do not terminate the task."
+            }) }
+          );
+          task.conversation = structuredClone(messages);
+          await emit({ type: "verification_incomplete", iteration: task.iteration, reason: "invalid_model_evidence" });
+          await emit({ type: "checkpoint" });
+          continue;
+        }
         const proposal = this.executor.proposal;
         const proposalRequired = requestRequiresCodeProposal(objective);
         const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations, {

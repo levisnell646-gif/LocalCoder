@@ -621,3 +621,49 @@ test("runtime clears its cancellation handle when objective analysis fails", asy
     assert.equal(runtime.activeTaskId, null);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+ 
+test("orchestrator recovers when the model invents an acceptance criterion ID", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-invalid-evidence-"));
+  try {
+    const taskObjective = establishObjective(createObjectiveDraft("Explain this workspace."), {
+      canonicalObjective: "Explain this workspace.",
+      requirements: [], constraints: [], exclusions: [], ambiguities: [],
+      acceptanceCriteria: [{ id: "AC-1", description: "The workspace is inspected.", verification: "Use observed workspace evidence." }]
+    });
+    let calls = 0;
+    const model = {
+      async respond() {
+        calls += 1;
+        if (calls === 1) return { type: "final", summary: "Done.", acceptanceEvidence: [
+          { criterionId: "AC-99", status: "passed", evidence: "invented" }
+        ] };
+        return { type: "final", summary: "Inspection is incomplete.", acceptanceEvidence: [
+          { criterionId: "AC-1", status: "unverified", evidence: "No evidence." }
+        ] };
+      }
+    };
+    const executor = new ToolExecutor({ root });
+    const result = await new AgentOrchestrator({ model, executor }).run(taskObjective);
+    assert.equal(calls, 2);
+    assert.equal(result.status, "partially_completed");
+    assert.ok(result.task.observations.some(item => item.type === "invalid_model_evidence"));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("proposal staging rejects malformed CommonJS JavaScript without executing it", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-syntax-"));
+  try {
+    const executor = new ToolExecutor({ root });
+    await assert.rejects(executor.execute("propose_changes", {
+      summary: "Add malformed utility",
+      changes: [{ path: "src/agent/text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' '; }" }]
+    }), /JavaScript syntax error/);
+    assert.equal(executor.proposal, null);
+    const valid = await executor.execute("propose_changes", {
+      summary: "Add valid utility",
+      changes: [{ path: "src/agent/text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' ').trim(); }\nmodule.exports = { normalizeWhitespace };\n" }]
+    });
+    assert.equal(valid.stagedForHumanReview, true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
