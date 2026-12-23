@@ -158,23 +158,23 @@ async function fetchPublicHttpsPage(value, { signal, authorizeRedirect = async (
 function decodeHtmlEntities(value) {
   return String(value || "").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-    .replace(/&#(\\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([\\da-f]+);/gi, (_match, code) => String.fromCodePoint(parseInt(code, 16)));
+    .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([\da-f]+);/gi, (_match, code) => String.fromCodePoint(parseInt(code, 16)));
 }
 
 function stripHtml(value) {
-  return decodeHtmlEntities(String(value || "").replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " "))
-    .replace(/\\s+/g, " ").trim();
+  return decodeHtmlEntities(String(value || "").replace(/<script[\s\\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ").trim();
 }
 
 function parseDuckDuckGoResults(html, limit = 8) {
   const results = [];
   const source = String(html || "");
-  const anchors = source.match(/<a\\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*>[\\s\\S]*?<\\/a>/gi) || [];
+  const anchors = source.match(/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*>[\s\\S]*?<\/a>/gi) || [];
   for (const anchor of anchors) {
     if (results.length >= Math.min(8, Math.max(1, limit))) break;
-    const href = anchor.match(/\\bhref=["']([^"']+)["']/i)?.[1];
+    const href = anchor.match(/\bhref=["']([^"']+)["']/i)?.[1];
     if (!href) continue;
     let url;
     try {
@@ -183,11 +183,11 @@ function parseDuckDuckGoResults(html, limit = 8) {
       url = validatePublicUrl(redirected || candidate.href).href;
     } catch { continue; }
     if (url.hostname === "html.duckduckgo.com" || url.hostname.endsWith(".duckduckgo.com")) continue;
-    const title = stripHtml(anchor.replace(/^<a\\b[^>]*>/i, "").replace(/<\\/a>$/i, ""));
+    const title = stripHtml(anchor.replace(/^<a\b[^>]*>/i, "").replace(/<\/a>$/i, ""));
     if (!title) continue;
     const position = source.indexOf(anchor);
     const nearby = source.slice(position, position + 2200);
-    const snippetMatch = nearby.match(/<(?:a|div|td)\\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:a|div|td)>/i);
+    const snippetMatch = nearby.match(/<(?:a|div|td)\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\\S]*?)<\/(?:a|div|td)>/i);
     results.push({ title: title.slice(0, 240), url, snippet: stripHtml(snippetMatch?.[1] || "").slice(0, 500) });
   }
   return results;
