@@ -49,7 +49,7 @@ async function walkFiles(root, start = ".", maxFiles = MAX_SEARCH_FILES) {
       const relative = current.relative ? current.relative + "/" + entry.name : entry.name;
       if (entry.isDirectory()) queue.push({ absolute, relative });
       else if (entry.isFile() && SOURCE_PATTERN.test(entry.name)) files.push({ absolute, path: relative });
-      if (files.length >= MAX_SEARCH_FILES) break;
+      if (files.length >= fileLimit) break;
     }
   }
   return files;
