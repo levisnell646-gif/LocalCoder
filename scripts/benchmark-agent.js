@@ -36,8 +36,14 @@ function hasPassingDisposableValidation(testResults) {
 }
 
 function runFixtureTests(workspace, timeout = 30000) {
+  // Node's own test runner sets NODE_TEST_CONTEXT in test processes. Remove it
+  // so this nested fixture run launches an independent test runner instead of
+  // silently skipping the fixture's files.
+  const childEnv = { ...process.env };
+  delete childEnv.NODE_TEST_CONTEXT;
   const result = spawnSync(process.execPath, ["--test", "test/math.test.js"], {
     cwd: workspace,
+    env: childEnv,
     encoding: "utf8",
     timeout,
     maxBuffer: 1024 * 1024,

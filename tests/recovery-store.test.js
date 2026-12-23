@@ -109,7 +109,7 @@ test("a failed multi-file apply rolls back files already written", async () => {
   const originalRename = fs.rename;
   try {
     fs.rename = async (source, destination) => {
-      if (destination === secondPath) {
+      if (path.basename(destination).toLowerCase() === "second.txt") {
         const error = new Error("simulated second-file write failure");
         error.code = "EIO";
         throw error;
