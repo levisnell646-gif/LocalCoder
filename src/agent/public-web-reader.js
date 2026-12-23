@@ -16,6 +16,7 @@ function isPublicIPv4(address) {
   if (a === 169 && b === 254) return false;
   if (a === 172 && b >= 16 && b <= 31) return false;
   if (a === 192 && b === 168) return false;
+  if (a === 168 && b === 63 && c === 129 && parts[3] === 16) return false;
   if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
   if (a === 192 && b === 88 && c === 99) return false;
   if (a === 198 && (b === 18 || b === 19)) return false;
@@ -77,6 +78,7 @@ function requestHttpsText(url, pinnedAddress, { signal, timeoutMs = DEFAULT_TIME
       lookup,
       servername: url.hostname
     }, response => {
+      response.once("error", error => finish(error));
       const headers = response.headers || {};
       const statusCode = response.statusCode || 0;
       if (statusCode >= 300 && statusCode < 400 && headers.location) {
@@ -116,6 +118,7 @@ function requestHttpsText(url, pinnedAddress, { signal, timeoutMs = DEFAULT_TIME
     });
     timer = setTimeout(() => request.destroy(new Error("Web request timed out.")), DEFAULT_TIMEOUT_MS);
     signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
     request.once("error", error => finish(error));
     request.end();
   });

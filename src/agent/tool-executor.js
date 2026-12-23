@@ -8,7 +8,7 @@ const { validateRelativePath, assertParentInside } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
 const { resolveAccessiblePath, listAccessibleRoots } = require("../permissions/folder-permissions");
-const { fetchPublicHttpsPage } = require("./public-web-reader");
+const { fetchPublicHttpsPage, validatePublicUrl } = require("./public-web-reader");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
@@ -324,8 +324,9 @@ class ToolExecutor {
       result = configs;
     } else if (name === "read_public_webpage") {
       if (typeof args.url !== "string" || args.url.length > 2048) throw new Error("A public HTTPS page URL is required.");
-      await this.requestNetworkApproval(args.url);
-      result = await this.publicWebReader(args.url, {
+      const approvedUrl = validatePublicUrl(args.url).href;
+      await this.requestNetworkApproval(approvedUrl);
+      result = await this.publicWebReader(approvedUrl, {
         signal: this.signal,
         authorizeRedirect: url => this.requestNetworkApproval(url)
       });
