@@ -149,17 +149,19 @@ async function refreshRecoverySnapshots() {
       title.textContent = snapshot.createdAt ? new Date(snapshot.createdAt).toLocaleString() : "Snapshot unavailable";
       const files = document.createElement("small");
       files.textContent = snapshot.unavailable ? "Snapshot manifest could not be read." :
-        snapshot.files.map(file => (file.existedBefore ? "Restore: " : "Remove: ") + file.path).join(" · ");
+        snapshot.files.map(file => (file.existedBefore ? "Restore: " : "Remove: ") + file.path).join(" · ") +
+          (snapshot.restorable ? "" : " · " + (snapshot.reason || "Safe restoration is unavailable."));
       details.append(title, files);
       const restore = document.createElement("button"); restore.className = "secondary-button";
-      restore.textContent = "Restore"; restore.disabled = Boolean(snapshot.unavailable || !snapshot.fileCount);
+      restore.textContent = snapshot.restorable ? "Restore" : "Unavailable";
+      restore.disabled = Boolean(snapshot.unavailable || !snapshot.fileCount || !snapshot.restorable);
       restore.addEventListener("click", async () => {
         restore.disabled = true;
         try {
           const result = await window.localcoder.restoreRecoverySnapshot(snapshot.id);
           if (result.cancelled) return;
           addMessage("Restored " + result.restored.length + " file(s): " + result.restored.join(", ") +
-            (result.alreadyRestored ? "\\nAlready restored: " + result.alreadyRestored : ""), "assistant");
+            (result.alreadyRestored ? "\nAlready restored: " + result.alreadyRestored : ""), "assistant");
           await renderTree("."); await refreshRecoverySnapshots();
         } catch (error) { addMessage("Could not restore snapshot: " + error.message, "assistant"); }
         finally { restore.disabled = false; }
@@ -179,6 +181,7 @@ async function refreshRecoverySnapshots() {
     await renderTree(".");
     await refreshResumableTasks();
     await refreshAuthorizedFolders();
+    await refreshRecoverySnapshots();
   } catch (error) { alert(error.message); }
 }
 

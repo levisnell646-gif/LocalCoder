@@ -176,3 +176,64 @@ test("recovery restore is bound to the original workspace", async () => {
     await assert.rejects(store.restore(snapshot.id, { workspaceRoot: other }), /different workspace/);
   } finally { await fs.rm(base, { recursive: true, force: true }); }
 });
+
+
+test("recovery snapshot lists are scoped to the selected workspace and mark legacy snapshots unavailable", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-recovery-list-"));
+  const workspace = path.join(base, "workspace"), other = path.join(base, "other");
+  await fs.mkdir(workspace, { recursive: true }); await fs.mkdir(other, { recursive: true });
+  const store = new RecoveryStore(path.join(base, "recovery"));
+  try {
+    const snapshot = await store.save({ workspaceRoot: workspace, files: [
+      { path: "file.txt", content: "after", originalContent: Buffer.from("before") }
+    ] });
+    const listed = await store.list({ workspaceRoot: workspace });
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].id, snapshot.id);
+    assert.equal(listed[0].restorable, true);
+    assert.deepEqual(await store.list({ workspaceRoot: other }), []);
+
+    const manifestPath = path.join(snapshot.directory, "manifest.json");
+    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+    manifest.version = 1;
+    for (const item of manifest.files) delete item.appliedHash;
+    await fs.writeFile(manifestPath, JSON.stringify(manifest));
+    const legacy = await store.list({ workspaceRoot: workspace });
+    assert.equal(legacy[0].restorable, false);
+    assert.match(legacy[0].reason, /integrity metadata/);
+    await assert.rejects(store.restore(snapshot.id, { workspaceRoot: workspace }), /integrity data/);
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});
+
+test("recovery restore requires the original external-folder grant to remain authorized", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-recovery-grant-"));
+  const workspace = path.join(base, "workspace"), external = path.join(base, "external");
+  await fs.mkdir(workspace, { recursive: true }); await fs.mkdir(external, { recursive: true });
+  await fs.writeFile(path.join(external, "file.txt"), "after");
+  const store = new RecoveryStore(path.join(base, "recovery"));
+  try {
+    const snapshot = await store.save({ workspaceRoot: workspace, files: [
+      { path: "file.txt", targetRoot: external, grantId: "grant-1", content: "after", originalContent: Buffer.from("before") }
+    ] });
+    await assert.rejects(store.restore(snapshot.id, { workspaceRoot: workspace, authorizedRoots: [] }), /Re-authorize this folder/);
+    const result = await store.restore(snapshot.id, { workspaceRoot: workspace, authorizedRoots: [{ id: "grant-1", path: external }] });
+    assert.deepEqual(result.restored, ["file.txt"]);
+    assert.equal(await fs.readFile(path.join(external, "file.txt"), "utf8"), "before");
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});
+
+test("recovery restore refuses a tampered backup before changing target files", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-recovery-tamper-"));
+  const workspace = path.join(base, "workspace");
+  await fs.mkdir(workspace, { recursive: true });
+  await fs.writeFile(path.join(workspace, "file.txt"), "after");
+  const store = new RecoveryStore(path.join(base, "recovery"));
+  try {
+    const snapshot = await store.save({ workspaceRoot: workspace, files: [
+      { path: "file.txt", content: "after", originalContent: Buffer.from("before") }
+    ] });
+    await fs.writeFile(path.join(snapshot.directory, "originals", "0001.bin"), "tampered");
+    await assert.rejects(store.restore(snapshot.id, { workspaceRoot: workspace }), /integrity check failed/);
+    assert.equal(await fs.readFile(path.join(workspace, "file.txt"), "utf8"), "after");
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});

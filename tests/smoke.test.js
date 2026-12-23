@@ -77,3 +77,23 @@ test("project-script execution is registered and requires native command confirm
   assert.match(main, /Run this command/);
   assert.match(html, /each run needs confirmation/);
 });
+
+
+test("recovery browser and restore are connected through the native confirmation boundary", async () => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const main = await fs.readFile(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  const preload = await fs.readFile(path.join(__dirname, "..", "src", "preload.js"), "utf8");
+  const renderer = await fs.readFile(path.join(__dirname, "..", "src", "renderer.js"), "utf8");
+  const html = await fs.readFile(path.join(__dirname, "..", "src", "index.html"), "utf8");
+  assert.match(main, /recovery:list/);
+  assert.match(main, /recovery:restore/);
+  assert.match(main, /Restore original files/);
+  assert.match(main, /!snapshot\.restorable/);
+  assert.match(preload, /listRecoverySnapshots/);
+  assert.match(preload, /restoreRecoverySnapshot/);
+  assert.match(renderer, /refreshRecoverySnapshots/);
+  assert.match(renderer, /snapshot\.restorable/);
+  assert.match(html, /id="view-recovery"/);
+  assert.match(html, /id="recovery-list"/);
+});

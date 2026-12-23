@@ -101,7 +101,18 @@ class RecoveryStore {
       try {
         const { manifest } = await this.readManifest(entry.name);
         if (realWorkspace && path.resolve(manifest.workspaceRoot || "") !== realWorkspace) continue;
+        const restorable = manifest.version >= 2 && manifest.files.every(file => {
+          if (!file || typeof file.existedBefore !== "boolean" ||
+              typeof file.appliedHash !== "string" || !/^[a-f0-9]{64}$/i.test(file.appliedHash)) return false;
+          try { safeRelative(file.relativePath); } catch { return false; }
+          if (file.existedBefore) {
+            return typeof file.originalHash === "string" && /^[a-f0-9]{64}$/i.test(file.originalHash) &&
+              typeof file.backupFile === "string" && /^originals\\/[0-9]{4}\\.bin$/.test(file.backupFile);
+          }
+          return file.backupFile === null;
+        });
         results.push({ id: manifest.id, createdAt: manifest.createdAt || "", fileCount: manifest.files.length,
+          restorable, reason: restorable ? null : "This snapshot lacks the integrity metadata required for safe restoration.",
           files: manifest.files.map(file => ({ path: String(file.displayPath || file.relativePath || "Unknown file"), existedBefore: file.existedBefore === true })) });
       } catch { results.push({ id: entry.name, createdAt: "", fileCount: 0, files: [], unavailable: true }); }
     }
