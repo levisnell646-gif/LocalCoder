@@ -142,7 +142,7 @@ class RecoveryStore {
       if (currentHash !== item.appliedHash) throw new Error("Restore stopped because this file changed after the snapshot: " + (item.displayPath || item.relativePath));
       let original = null;
       if (item.existedBefore) {
-        if (typeof item.backupFile !== "string" || !/^originals\\/[0-9]{4}\.bin$/.test(item.backupFile) || !/^[a-f0-9]{64}$/i.test(item.originalHash || "")) throw new Error("Recovery snapshot is missing a valid original backup.");
+        if (typeof item.backupFile !== "string" || !/^originals\/[0-9]{4}\.bin$/.test(item.backupFile) || !/^[a-f0-9]{64}$/i.test(item.originalHash || "")) throw new Error("Recovery snapshot is missing a valid original backup.");
         const backup = path.join(directory, item.backupFile), stat = await fs.lstat(backup);
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_BACKUP_BYTES) throw new Error("Recovery backup is not a safe regular file.");
         original = await fs.readFile(backup);
