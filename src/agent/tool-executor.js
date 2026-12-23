@@ -4,7 +4,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
 const vm = require("node:vm");
-const { validateRelativePath } = require("./agent-engine");
+const { validateRelativePath, assertParentInside } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
 
@@ -22,9 +22,13 @@ async function resolveInside(root, relativePath, allowMissing = false) {
   const absolute = path.resolve(normalizedRoot, safe);
   const relative = path.relative(normalizedRoot, absolute);
   if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Path is outside the workspace.");
-  const parent = await fs.realpath(allowMissing ? path.dirname(absolute) : absolute);
-  const parentRelative = path.relative(normalizedRoot, parent);
-  if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Symlinks outside the workspace are not allowed.");
+  if (allowMissing) {
+    await assertParentInside(normalizedRoot, absolute);
+    return absolute;
+  }
+  const realTarget = await fs.realpath(absolute);
+  const targetRelative = path.relative(normalizedRoot, realTarget);
+  if (targetRelative.startsWith("..") || path.isAbsolute(targetRelative)) throw new Error("Symlinks outside the workspace are not allowed.");
   return absolute;
 }
 

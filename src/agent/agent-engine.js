@@ -18,6 +18,33 @@ function validateRelativePath(value) {
   return parts.join(path.sep);
 }
 
+async function assertParentInside(root, absolute) {
+  const realRoot = await fs.realpath(root);
+  let cursor = path.dirname(absolute);
+  while (true) {
+    try {
+      const realAncestor = await fs.realpath(cursor);
+      const relative = path.relative(realRoot, realAncestor);
+      if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("A destination parent escapes the workspace.");
+      return true;
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+      const parent = path.dirname(cursor);
+      if (parent === cursor) throw error;
+      cursor = parent;
+    }
+  }
+}
+
+async function ensureParentInside(root, absolute) {
+  await assertParentInside(root, absolute);
+  await fs.mkdir(path.dirname(absolute), { recursive: true });
+  const realRoot = await fs.realpath(root);
+  const realParent = await fs.realpath(path.dirname(absolute));
+  const relative = path.relative(realRoot, realParent);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("A created destination parent escapes the workspace.");
+}
+
 async function resolveExistingFile(root, relativePath) {
   const safeRelative = validateRelativePath(relativePath);
   const candidate = path.resolve(root, safeRelative);
@@ -176,10 +203,7 @@ class AgentEngine {
     for (const change of proposal.changes) {
       const safeRelative = validateRelativePath(change.path);
       const absolute = path.resolve(realRoot, safeRelative);
-      const parent = path.dirname(absolute);
-      const realParent = await fs.realpath(parent);
-      const parentRelative = path.relative(realRoot, realParent);
-      if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Proposed file parent escapes the workspace.");
+      await assertParentInside(realRoot, absolute);
       let originalHash = null;
       let originalContent = null;
       try {
@@ -215,9 +239,7 @@ class AgentEngine {
       const absolute = path.resolve(workspaceRoot, item.path);
       const relative = path.relative(workspaceRoot, absolute);
       if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("A proposed path escaped the workspace.");
-      const realParent = await fs.realpath(path.dirname(absolute));
-      const parentRelative = path.relative(workspaceRoot, realParent);
-      if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("A destination parent escaped the workspace.");
+      await assertParentInside(workspaceRoot, absolute);
       let currentHash = null;
       let originalContent = null;
       try {
@@ -238,6 +260,7 @@ class AgentEngine {
     const written = [];
     try {
       for (const item of validated) {
+        await ensureParentInside(workspaceRoot, item.absolute);
         const temporary = item.absolute + ".localcoder-" + crypto.randomUUID() + ".tmp";
         try {
           await fs.writeFile(temporary, item.content, { encoding: "utf8", flag: "wx" });
@@ -274,4 +297,4 @@ class AgentEngine {
   }
 }
 
-module.exports = { AgentEngine, validateRelativePath, validateProposal, extractJson, buildPrompt, collectWorkspaceContext, discoverWorkspaceFiles, requestTerms, scoreWorkspaceFile };
+module.exports = { AgentEngine, validateRelativePath, validateProposal, extractJson, buildPrompt, collectWorkspaceContext, discoverWorkspaceFiles, requestTerms, scoreWorkspaceFile, assertParentInside, ensureParentInside };

@@ -1,7 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
-const { validateRelativePath } = require("./agent-engine");
+const { validateRelativePath, assertParentInside } = require("./agent-engine");
 const { createObjectiveDraft } = require("./objective-engine");
 const { OllamaModel } = require("./ollama-model");
 const { ToolExecutor } = require("./tool-executor");
@@ -139,9 +139,7 @@ class AgentRuntime {
     for (const change of proposal.changes) {
       const relative = validateRelativePath(change.path);
       const absolute = path.resolve(root, relative);
-      const parent = await fs.realpath(path.dirname(absolute));
-      const parentRelative = path.relative(root, parent);
-      if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) throw new Error("Proposed file parent escapes the workspace.");
+      await assertParentInside(root, absolute);
       let originalHash = null;
       let originalContent = null;
       try {

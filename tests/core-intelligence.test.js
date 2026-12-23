@@ -669,3 +669,27 @@ test("proposal staging rejects malformed CommonJS JavaScript without executing i
     assert.equal(valid.stagedForHumanReview, true);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+ 
+test("new file proposals can target nested directories that do not exist yet", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-nested-proposal-"));
+  try {
+    const executor = new ToolExecutor({ root });
+    const proposal = await executor.execute("propose_changes", {
+      summary: "Create a nested utility",
+      changes: [{ path: "src/new/deep/helper.js", content: "module.exports = 7;\\n" }]
+    });
+    assert.equal(proposal.stagedForHumanReview, true);
+    assert.deepEqual(proposal.files, ["src/new/deep/helper.js"]);
+    await assert.rejects(fs.access(path.join(root, "src", "new", "deep", "helper.js")));
+    const engine = new (require("../src/agent/agent-engine").AgentEngine)();
+    const token = "nested-apply-test";
+    engine.pending.set(token, {
+      root, snapshots: [{ path: "src/new/deep/helper.js", content: "module.exports = 7;\\n", originalHash: null, originalContent: null }],
+      expiresAt: Date.now() + 60000
+    });
+    const applied = await engine.apply(token);
+    assert.deepEqual(applied.applied, ["src/new/deep/helper.js"]);
+    assert.equal(await fs.readFile(path.join(root, "src", "new", "deep", "helper.js"), "utf8"), "module.exports = 7;\\n");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
