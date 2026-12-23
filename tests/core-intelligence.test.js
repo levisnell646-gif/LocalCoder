@@ -102,6 +102,14 @@ test("orchestrator continues after a premature final response with unverified cr
     },
     { type: "tool_call", tool: "read_file", arguments: { path: "src/greeting.js" } },
     {
+      type: "tool_call",
+      tool: "propose_changes",
+      arguments: {
+        summary: "Add greeting helper",
+        changes: [{ path: "greeting.js", content: "module.exports = greet;" }]
+      }
+    },
+    {
       type: "final",
       summary: "The requested greeting helper and tests are verified.",
       acceptanceEvidence: [
