@@ -8,6 +8,7 @@ const { validateRelativePath, assertParentInside } = require("./agent-engine");
 const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
 const { resolveAccessiblePath, listAccessibleRoots } = require("../permissions/folder-permissions");
+const { fetchPublicHttpsPage } = require("./public-web-reader");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
@@ -169,11 +170,13 @@ function validateJavaScriptProposal(filePath, content) {
 }
 
 class ToolExecutor {
-  constructor({ root, taskState, commandApproval = false, signal, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
+  constructor({ root, taskState, commandApproval = false, networkApproval = false, publicWebReader = fetchPublicHttpsPage, signal, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
     if (!root) throw new Error("A workspace root is required.");
     this.root = root;
     this.taskState = taskState;
     this.commandApproval = commandApproval;
+    this.networkApproval = networkApproval;
+    this.publicWebReader = publicWebReader;
     this.signal = signal;
     this.authorizedRoots = Array.isArray(authorizedRoots) ? authorizedRoots : [];
     this.authorizedRootsProvider = typeof authorizedRootsProvider === "function" ? authorizedRootsProvider : null;
@@ -204,6 +207,13 @@ class ToolExecutor {
       discovered.push(...files.map(file => ({ ...file, path: item.prefix ? item.prefix + "/" + file.path : file.path })));
     }
     return discovered.slice(0, MAX_SEARCH_FILES);
+  }
+
+  async requestNetworkApproval(url) {
+    if (!this.networkApproval) throw new Error("Public web access is disabled in the agent controls.");
+    if (typeof this.networkApproval !== "function" || await this.networkApproval({ url }) !== true) {
+      throw new Error("The user declined public web access to: " + url);
+    }
   }
 
   async requestCommandApproval(command, purpose, details = {}) {
@@ -312,6 +322,13 @@ class ToolExecutor {
         } catch (error) { if (error.code !== "ENOENT") throw error; }
       }
       result = configs;
+    } else if (name === "read_public_webpage") {
+      if (typeof args.url !== "string" || args.url.length > 2048) throw new Error("A public HTTPS page URL is required.");
+      await this.requestNetworkApproval(args.url);
+      result = await this.publicWebReader(args.url, {
+        signal: this.signal,
+        authorizeRedirect: url => this.requestNetworkApproval(url)
+      });
     } else if (name === "git_status" || name === "git_diff") {
       result = await runFixedCommand(root, name === "git_status" ? "git status --short" : "git diff --stat");
     } else if (name === "run_project_script") {

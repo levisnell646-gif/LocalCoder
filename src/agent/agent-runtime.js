@@ -11,16 +11,18 @@ const { resolveAccessiblePath } = require("../permissions/folder-permissions");
 const { recommendRelevantTests } = require("./test-selection");
 
 class AgentRuntime {
-  constructor({ root, model, taskDirectory, allowTests = false, modelAdapter, proposalEngine, authorizedRoots = [], authorizedRootsProvider = null, commandApprovalProvider = null } = {}) {
+  constructor({ root, model, taskDirectory, allowTests = false, allowNetwork = false, modelAdapter, proposalEngine, authorizedRoots = [], authorizedRootsProvider = null, commandApprovalProvider = null, networkApprovalProvider = null } = {}) {
     if (!root) throw new Error("Choose a workspace before starting an agent task.");
     this.root = root;
     this.model = modelAdapter || new OllamaModel({ model });
     this.taskStore = taskDirectory ? new TaskStore(path.resolve(taskDirectory)) : null;
     this.allowTests = allowTests === true;
+    this.allowNetwork = allowNetwork === true;
     this.proposalEngine = proposalEngine || null;
     this.authorizedRoots = Array.isArray(authorizedRoots) ? authorizedRoots : [];
     this.authorizedRootsProvider = typeof authorizedRootsProvider === "function" ? authorizedRootsProvider : null;
     this.commandApprovalProvider = typeof commandApprovalProvider === "function" ? commandApprovalProvider : null;
+    this.networkApprovalProvider = typeof networkApprovalProvider === "function" ? networkApprovalProvider : null;
     this.activeController = null;
     this.activeTaskId = null;
   }
@@ -57,6 +59,7 @@ class AgentRuntime {
     }
     const executor = new ToolExecutor({
       root: this.root, commandApproval: this.allowTests ? (this.commandApprovalProvider || true) : false,
+      networkApproval: this.allowNetwork ? (this.networkApprovalProvider || false) : false,
       signal: controller.signal, authorizedRoots: this.authorizedRoots, authorizedRootsProvider: this.authorizedRootsProvider
     });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
@@ -98,6 +101,7 @@ class AgentRuntime {
     if (snapshot.workspaceRoot !== path.resolve(this.root)) throw new Error("This saved task belongs to a different or unverified workspace.");
     const executor = new ToolExecutor({
       root: this.root, commandApproval: this.allowTests ? (this.commandApprovalProvider || true) : false,
+      networkApproval: this.allowNetwork ? (this.networkApprovalProvider || false) : false,
       signal: controller.signal, authorizedRoots: this.authorizedRoots, authorizedRootsProvider: this.authorizedRootsProvider
     });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
