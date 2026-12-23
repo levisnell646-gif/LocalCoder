@@ -626,6 +626,7 @@ test("runtime clears its cancellation handle when objective analysis fails", asy
 test("orchestrator recovers when the model invents an acceptance criterion ID", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-invalid-evidence-"));
   try {
+    await fs.writeFile(path.join(root, "README.md"), "Workspace overview.\\n");
     const taskObjective = establishObjective(createObjectiveDraft("Explain this workspace."), {
       canonicalObjective: "Explain this workspace.",
       requirements: [], constraints: [], exclusions: [], ambiguities: [],
@@ -638,15 +639,16 @@ test("orchestrator recovers when the model invents an acceptance criterion ID", 
         if (calls === 1) return { type: "final", summary: "Done.", acceptanceEvidence: [
           { criterionId: "AC-99", status: "passed", evidence: "invented" }
         ] };
-        return { type: "final", summary: "Inspection is incomplete.", acceptanceEvidence: [
-          { criterionId: "AC-1", status: "unverified", evidence: "No evidence." }
+        if (calls === 2) return { type: "tool_call", tool: "list_files", arguments: {} };
+        return { type: "final", summary: "The workspace was inspected.", acceptanceEvidence: [
+          { criterionId: "AC-1", status: "passed", evidence: "README.md" }
         ] };
       }
     };
     const executor = new ToolExecutor({ root });
     const result = await new AgentOrchestrator({ model, executor }).run(taskObjective);
-    assert.equal(calls, 2);
-    assert.equal(result.status, "partially_completed");
+    assert.equal(calls, 3);
+    assert.equal(result.status, "completed");
     assert.ok(result.task.observations.some(item => item.type === "invalid_model_evidence"));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
