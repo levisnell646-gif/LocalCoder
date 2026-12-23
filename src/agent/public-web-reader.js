@@ -163,15 +163,15 @@ function decodeHtmlEntities(value) {
 }
 
 function stripHtml(value) {
-  return decodeHtmlEntities(String(value || "").replace(/<script[\s\\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "))
+  return decodeHtmlEntities(String(value || "").replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "))
     .replace(/\s+/g, " ").trim();
 }
 
 function parseDuckDuckGoResults(html, limit = 8) {
   const results = [];
   const source = String(html || "");
-  const anchors = source.match(/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*>[\s\\S]*?<\/a>/gi) || [];
+  const anchors = source.match(/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*>[\s\S]*?<\/a>/gi) || [];
   for (const anchor of anchors) {
     if (results.length >= Math.min(8, Math.max(1, limit))) break;
     const href = anchor.match(/\bhref=["']([^"']+)["']/i)?.[1];
@@ -187,7 +187,7 @@ function parseDuckDuckGoResults(html, limit = 8) {
     if (!title) continue;
     const position = source.indexOf(anchor);
     const nearby = source.slice(position, position + 2200);
-    const snippetMatch = nearby.match(/<(?:a|div|td)\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\\S]*?)<\/(?:a|div|td)>/i);
+    const snippetMatch = nearby.match(/<(?:a|div|td)\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|td)>/i);
     results.push({ title: title.slice(0, 240), url, snippet: stripHtml(snippetMatch?.[1] || "").slice(0, 500) });
   }
   return results;
