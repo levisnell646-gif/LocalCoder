@@ -15,6 +15,14 @@ function pathsOverlap(a,b) {
   const inside=value=>value===""||(!value.startsWith("..")&&!path.isAbsolute(value));
   return inside(lr)||inside(rl);
 }
+function assertWorkspaceDoesNotOverlapGrants(workspaceRoot, authorizedRoots=[]) {
+  for(const grant of authorizedRoots) {
+    if(grant&&typeof grant.path==="string"&&pathsOverlap(workspaceRoot,grant.path)) {
+      throw new Error("The selected workspace overlaps an already authorized folder. Revoke that folder grant before opening this workspace.");
+    }
+  }
+  return true;
+}
 async function resolveCanonicalPath(value) {
   if(typeof value!=="string"||!value.trim()) throw new Error("A valid folder path is required.");
   let cursor=path.resolve(value);
@@ -102,9 +110,7 @@ class FolderPermissionStore {
   async list() {
     const state=await this.readState(), valid=[];
     const protectedRoots=[];
-    for(const value of this.protectedRoots) {
-      try { protectedRoots.push(await resolveCanonicalPath(value)); } catch {}
-    }
+    for(const value of this.protectedRoots) protectedRoots.push(await resolveCanonicalPath(value));
     for(const folder of state.folders) {
       try {
         const real=await fs.realpath(folder.path), stat=await fs.stat(real);
@@ -147,4 +153,4 @@ class FolderPermissionStore {
     const next=this.writeQueue.then(operation); this.writeQueue=next.catch(()=>{}); return next;
   }
 }
-module.exports={FolderPermissionStore,resolveAccessiblePath,listAccessibleRoots,MAX_AUTHORIZED_FOLDERS,pathsOverlap,resolveCanonicalPath,EXTERNAL_PREFIX};
+module.exports={FolderPermissionStore,resolveAccessiblePath,listAccessibleRoots,MAX_AUTHORIZED_FOLDERS,pathsOverlap,resolveCanonicalPath,assertWorkspaceDoesNotOverlapGrants,EXTERNAL_PREFIX};

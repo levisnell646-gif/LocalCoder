@@ -6,7 +6,7 @@ const { AgentEngine } = require("./agent/agent-engine");
 const { AgentRuntime } = require("./agent/agent-runtime");
 const { TaskStore } = require("./agent/task-store");
 const { runNpmInstall } = require("./permissions/dependency-installer");
-const { FolderPermissionStore, pathsOverlap, resolveCanonicalPath } = require("./permissions/folder-permissions");
+const { FolderPermissionStore, pathsOverlap, resolveCanonicalPath, assertWorkspaceDoesNotOverlapGrants } = require("./permissions/folder-permissions");
 const userDataDirectory = app.getPath("userData");
 const agentEngine = new AgentEngine({ recoveryDirectory: path.join(userDataDirectory, "recovery") });
 const folderPermissions = new FolderPermissionStore(
@@ -63,6 +63,7 @@ ipcMain.handle("workspace:choose", async () => {
   if (pathsOverlap(selectedRoot, await resolveCanonicalPath(userDataDirectory))) {
     throw new Error("LocalCoder private application data cannot be opened as a coding workspace.");
   }
+  assertWorkspaceDoesNotOverlapGrants(selectedRoot, await folderPermissions.list());
   workspaceRoot = selectedRoot;
   return { path: workspaceRoot, name: path.basename(workspaceRoot) };
 });

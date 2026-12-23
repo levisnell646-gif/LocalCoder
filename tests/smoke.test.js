@@ -56,3 +56,11 @@ test("approved writes create recovery snapshots and protect LocalCoder private a
   assert.match(engine, /recoveryStore\.save/);
   assert.match(renderer, /Recovery snapshot saved/);
 });
+
+
+test("workspace selection rejects overlap with a folder grant created before selection", async () => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const main = await fs.readFile(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  assert.match(main, /assertWorkspaceDoesNotOverlapGrants/);
+});

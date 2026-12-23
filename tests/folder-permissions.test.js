@@ -177,3 +177,17 @@ test("protected app-data paths are canonicalized even before the protected direc
     await assert.rejects(store.add(candidate, workspace), /private application data/);
   } finally { await fs.rm(base, { recursive: true, force: true }); }
 });
+
+
+test("a workspace cannot overlap a folder that was authorized before workspace selection", () => {
+  const { assertWorkspaceDoesNotOverlapGrants } = require("../src/permissions/folder-permissions");
+  assert.throws(() => assertWorkspaceDoesNotOverlapGrants("/projects/shared", [
+    { id: "grant", path: "/projects/shared/external" }
+  ]), /overlaps an already authorized folder/);
+  assert.throws(() => assertWorkspaceDoesNotOverlapGrants("/projects", [
+    { id: "grant", path: "/projects/shared" }
+  ]), /overlaps an already authorized folder/);
+  assert.equal(assertWorkspaceDoesNotOverlapGrants("/projects/current", [
+    { id: "grant", path: "/other/location" }
+  ]), true);
+});
