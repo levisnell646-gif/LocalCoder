@@ -2,7 +2,7 @@ const { extractJson } = require("./agent-engine");
 const { establishObjective } = require("./objective-engine");
 
 class OllamaModel {
-  constructor({ baseUrl = "http://127.0.0.1:11434", model, timeoutMs = 180000 } = {}) {
+  constructor({ baseUrl = "http://127.0.0.1:11434", model, timeoutMs = Number(process.env.LOCALCODER_OLLAMA_TIMEOUT_MS) || 180000 } = {}) {
     if (!model || typeof model !== "string") throw new Error("An Ollama model name is required.");
     const url = new URL(baseUrl);
     if (!["127.0.0.1", "localhost", "::1"].includes(url.hostname)) throw new Error("LocalCoder only supports a loopback Ollama endpoint.");
