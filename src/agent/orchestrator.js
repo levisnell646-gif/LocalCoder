@@ -25,7 +25,7 @@ function validateModelDecision(raw) {
 
 function requestRequiresCodeProposal(objective) {
   const request = String(objective?.originalRequest || "");
-  return /\\b(implement|create|add|build|fix|change|modify|update|refactor|remove|delete|write|integrate|replace|rename|optimi[sz]e|extend|introduce|generate|convert|migrate|upgrade|port|make)\\b/i.test(request);
+  return /\b(implement|create|add|build|fix|change|modify|update|refactor|remove|delete|write|integrate|replace|rename|optimi[sz]e|extend|introduce|generate|convert|migrate|upgrade|port|make)\b/i.test(request);
 }
 
 class AgentOrchestrator {
