@@ -107,7 +107,7 @@ class RecoveryStore {
           try { safeRelative(file.relativePath); } catch { return false; }
           if (file.existedBefore) {
             return typeof file.originalHash === "string" && /^[a-f0-9]{64}$/i.test(file.originalHash) &&
-              typeof file.backupFile === "string" && /^originals\\/[0-9]{4}\\.bin$/.test(file.backupFile);
+              typeof file.backupFile === "string" && /^originals\/[0-9]{4}\.bin$/.test(file.backupFile);
           }
           return file.backupFile === null;
         });
