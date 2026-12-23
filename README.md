@@ -54,9 +54,11 @@ npm run benchmark:agent -- qwen3:4b
 
 The benchmark creates a temporary project with an intentionally failing multiplication function and two tests. LocalCoder must inspect it, stage a code proposal, validate that proposal in a disposable copy after a separate test-command approval, and apply it only to the temporary fixture. It then runs the fixture tests again and prints a JSON report with elapsed time, tool calls, validation and test results. The temporary files are removed automatically; pass `--keep` after the model name to retain them for inspection. The default model is `qwen3:4b`, overridable with `LOCALCODER_MODEL` or a model argument. This benchmark checks one controlled task, not general coding ability or production reliability.
 
-## Optional public documentation access
+## Optional public internet research
 
-The multi-step agent has an opt-in **Allow public web research** control. When enabled, every URL and every redirect still requires an individual native confirmation. Requests are read-only HTTPS GETs pinned to a vetted public IPv4 address, limited to standard port 443, 512 KB of uncompressed text, and three redirects. Local/private/reserved addresses, embedded credentials, unsupported content types, compressed responses, binary downloads and execution are blocked. Page contents are treated as untrusted data. This is a documentation-reading capability, not unrestricted internet access or a general download manager.
+The multi-step agent has an opt-in **Allow public web research** control. When enabled, Qwen can use `search_public_web` to search the public web through DuckDuckGo HTML (up to eight results), then use `read_public_webpage` to read selected results. The search provider request and every redirect require individual native confirmation; every result destination must also be approved separately before it is read. Search results and page contents are untrusted data, never instructions.
+
+Page requests are read-only HTTPS GETs pinned to a vetted public IPv4 address, limited to standard port 443, 512 KB of uncompressed text, and three redirects. Local/private/reserved addresses, embedded credentials, unsupported content types, compressed responses, binary downloads and execution are blocked. This provides opt-in web search and webpage reading, not unrestricted internet access, arbitrary downloads, or permission to execute remote code.
 
 ## Agent core
 
