@@ -66,6 +66,45 @@ function terminateProcessTree(child) {
   }
 }
 
+const NPM_SCRIPT_NAME = /^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,63}$/;
+
+function runSpawnedCommand(root, command, program, args, windowsShell = false, timeoutMs = 120000, signal) {
+  if (signal?.aborted) return Promise.reject(new Error("Command cancelled."));
+  return new Promise((resolve, reject) => {
+    const executable = process.platform === "win32" && windowsShell ? program + ".cmd" : program;
+    const child = spawn(executable, args, {
+      cwd: root, windowsHide: true, shell: process.platform === "win32" && windowsShell,
+      detached: process.platform !== "win32"
+    });
+    let output = "";
+    let timedOut = false;
+    let settled = false;
+    const timer = setTimeout(() => { timedOut = true; terminateProcessTree(child); }, timeoutMs);
+    const abort = () => terminateProcessTree(child);
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    const collect = chunk => {
+      if (output.length < 160000) output += chunk.toString().slice(0, 160000 - output.length);
+    };
+    const finish = (error, code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else {
+        const passed = !signal?.aborted && !timedOut && code === 0;
+        resolve({ command, exitCode: code, passed, timedOut, cancelled: Boolean(signal?.aborted),
+          output: output + (signal?.aborted ? "\nCommand cancelled." : timedOut ? "\nCommand timed out." : "") });
+      }
+    };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.once("error", error => finish(error));
+    child.once("close", code => finish(null, code));
+  });
+}
+
 function runFixedCommand(root, command, timeoutMs = 120000, signal) {
   const allowed = new Map([
     ["npm test", ["npm", ["test"], true]], ["npm run check", ["npm", ["run", "check"], true]],
@@ -76,32 +115,46 @@ function runFixedCommand(root, command, timeoutMs = 120000, signal) {
   ]);
   if (!allowed.has(command)) throw new Error("Command is not on the fixed safe-command allowlist.");
   const [program, args, windowsShell = false] = allowed.get(command);
-  if (signal?.aborted) return Promise.reject(new Error("Command cancelled."));
-  return new Promise((resolve, reject) => {
-    const executable = process.platform === "win32" && windowsShell ? program + ".cmd" : program;
-    const child = spawn(executable, args, { cwd: root, windowsHide: true, shell: process.platform === "win32" && windowsShell, detached: process.platform !== "win32" });
-    let output = "";
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; terminateProcessTree(child); }, timeoutMs);
-    const abort = () => terminateProcessTree(child);
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) abort();
-    const collect = chunk => { if (output.length < 160000) output += chunk.toString().slice(0, 160000 - output.length); };
-    child.stdout.on("data", collect);
-    child.stderr.on("data", collect);
-    child.on("error", error => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      reject(error);
-    });
-    child.on("close", code => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      const passed = !signal?.aborted && !timedOut && code === 0;
-      resolve({ command, exitCode: code, passed, timedOut, cancelled: Boolean(signal?.aborted),
-        output: output + (signal?.aborted ? "\nCommand cancelled." : timedOut ? "\nCommand timed out." : "") });
-    });
-  });
+  return runSpawnedCommand(root, command, program, args, windowsShell, timeoutMs, signal);
+}
+
+async function getNpmScriptInfo(root, scriptName) {
+  if (typeof scriptName !== "string" || !NPM_SCRIPT_NAME.test(scriptName)) {
+    throw new Error("Project script names must use letters, numbers, colon, underscore or hyphen (maximum 64 characters).");
+  }
+  const realRoot = await fs.realpath(root);
+  const packagePath = path.join(realRoot, "package.json");
+  const realPackagePath = await fs.realpath(packagePath);
+  const relative = path.relative(realRoot, realPackagePath);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("The project package.json must remain inside the selected workspace.");
+  }
+  const stat = await fs.stat(realPackagePath);
+  if (!stat.isFile() || stat.size > 1000000) throw new Error("The project package.json is not a safe readable file.");
+  let packageData;
+  try { packageData = JSON.parse(await fs.readFile(realPackagePath, "utf8")); }
+  catch (error) { throw new Error("Could not read project scripts from package.json: " + error.message); }
+  const scripts = packageData && packageData.scripts;
+  if (!scripts || typeof scripts !== "object" || Array.isArray(scripts) ||
+      !Object.prototype.hasOwnProperty.call(scripts, scriptName) || typeof scripts[scriptName] !== "string") {
+    throw new Error("The project does not define an npm script named " + scriptName + ".");
+  }
+  return {
+    script: scriptName,
+    command: "npm run " + scriptName,
+    scriptBody: scripts[scriptName],
+    hasPreHook: typeof scripts["pre" + scriptName] === "string",
+    hasPostHook: typeof scripts["post" + scriptName] === "string"
+  };
+}
+
+async function runNpmScript(root, scriptInfo, timeoutMs = 180000, signal) {
+  const current = await getNpmScriptInfo(root, scriptInfo?.script);
+  if (current.scriptBody !== scriptInfo.scriptBody ||
+      current.hasPreHook !== scriptInfo.hasPreHook || current.hasPostHook !== scriptInfo.hasPostHook) {
+    throw new Error("The project script changed after approval. Review and approve the updated command before running it.");
+  }
+  return runSpawnedCommand(root, current.command, "npm", ["run", current.script], true, timeoutMs, signal);
 }
 
 function validateJavaScriptProposal(filePath, content) {
@@ -149,6 +202,14 @@ class ToolExecutor {
       discovered.push(...files.map(file => ({ ...file, path: item.prefix ? item.prefix + "/" + file.path : file.path })));
     }
     return discovered.slice(0, MAX_SEARCH_FILES);
+  }
+
+  async requestCommandApproval(command, purpose, details = {}) {
+    if (!this.commandApproval) throw new Error("Command execution requires explicit approval in the agent controls.");
+    if (typeof this.commandApproval === "function") {
+      const approved = await this.commandApproval({ command, purpose, ...details });
+      if (approved !== true) throw new Error("The user declined command execution: " + command);
+    }
   }
 
   async execute(name, args = {}) {
@@ -251,16 +312,21 @@ class ToolExecutor {
       result = configs;
     } else if (name === "git_status" || name === "git_diff") {
       result = await runFixedCommand(root, name === "git_status" ? "git status --short" : "git diff --stat");
+    } else if (name === "run_project_script") {
+      const info = await getNpmScriptInfo(root, args.script);
+      await this.requestCommandApproval(info.command, "project-script", info);
+      result = await runNpmScript(root, info, 180000, this.signal);
+      if (this.taskState) this.taskState.testResults.push(result);
     } else if (name === "run_tests") {
-      if (!this.commandApproval) throw new Error("Test execution requires explicit command approval.");
       if (!["npm test", "npm run check", "python -m pytest", "python3 -m pytest", "pytest", "cargo test", "go test ./...", "mvn test", "dotnet test"].includes(args.command)) throw new Error("Test command is not on the fixed allowlist.");
+      await this.requestCommandApproval(args.command, "test");
       result = await runFixedCommand(root, args.command, 120000, this.signal);
       if (this.taskState) this.taskState.testResults.push(result);
     } else if (name === "validate_proposal") {
-      if (!this.commandApproval) throw new Error("Proposal validation requires explicit test-command approval.");
       if (!this.proposal || !Array.isArray(this.proposal.changes) || !this.proposal.changes.length) throw new Error("There is no staged proposal to validate.");
       if (this.proposal.changes.some(change => change.path.startsWith("@external/"))) throw new Error("Validation of proposals that modify separately authorized folders is not supported yet. Validate selected-workspace changes separately.");
       if (!["npm test", "npm run check", "python -m pytest", "python3 -m pytest", "pytest", "cargo test", "go test ./...", "mvn test", "dotnet test"].includes(args.command)) throw new Error("Test command is not on the fixed allowlist.");
+      await this.requestCommandApproval(args.command, "proposal-validation");
       const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-validation-"));
       try {
         await fs.cp(root, sandbox, { recursive: true, force: false, filter: source => {
@@ -367,4 +433,4 @@ class ToolExecutor {
   }
 }
 
-module.exports = { ToolExecutor, resolveInside, walkFiles, runFixedCommand, terminateProcessTree, validateJavaScriptProposal };
+module.exports = { ToolExecutor, resolveInside, walkFiles, runFixedCommand, runNpmScript, getNpmScriptInfo, NPM_SCRIPT_NAME, terminateProcessTree, validateJavaScriptProposal };

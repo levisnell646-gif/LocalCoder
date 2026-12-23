@@ -64,3 +64,16 @@ test("workspace selection rejects overlap with a folder grant created before sel
   const main = await fs.readFile(path.join(__dirname, "..", "src", "main.js"), "utf8");
   assert.match(main, /assertWorkspaceDoesNotOverlapGrants/);
 });
+
+
+test("project-script execution is registered and requires native command confirmation", async () => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const main = await fs.readFile(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  const html = await fs.readFile(path.join(__dirname, "..", "src", "index.html"), "utf8");
+  const registry = require("../src/agent/tool-registry");
+  assert.ok(registry.getTool("run_project_script"));
+  assert.match(main, /approveAgentCommand/);
+  assert.match(main, /Run this command/);
+  assert.match(html, /each run needs confirmation/);
+});

@@ -38,6 +38,24 @@ async function runAgentWithProgress(runtime, operation) {
   }
 }
 
+async function approveAgentCommand(request) {
+  const command = typeof request?.command === "string" ? request.command : "an unknown command";
+  const purpose = request?.purpose === "project-script" ? "project script" :
+    request?.purpose === "proposal-validation" ? "proposal validation" : "test/check command";
+  const scriptDetail = request?.purpose === "project-script"
+    ? "\npackage.json script: " + String(request.scriptBody || "").slice(0, 1200) +
+      (request.hasPreHook ? "\nA pre-script hook will also run." : "") +
+      (request.hasPostHook ? "\nA post-script hook will also run." : "")
+    : "";
+  const answer = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Cancel", "Run this command"], defaultId: 0, cancelId: 0,
+    title: "Approve " + purpose + "?",
+    message: "Allow LocalCoder to run " + command + "?",
+    detail: "This command runs with the permissions of your current Windows account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
+  });
+  return answer.response === 1;
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440, height: 920, minWidth: 980, minHeight: 680,
@@ -144,7 +162,8 @@ ipcMain.handle("agent:run", async (_event, payload) => {
     root: workspaceRoot, model: payload.model,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
     allowTests: payload.allowTests === true, proposalEngine: agentEngine,
-    authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list()
+    authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list(),
+    commandApprovalProvider: approveAgentCommand
   });
   return runAgentWithProgress(runtime, options => runtime.run(payload.request, options));
 });
@@ -156,7 +175,8 @@ ipcMain.handle("agent:resume", async (_event, payload) => {
     root: workspaceRoot, model: payload.model,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
     allowTests: payload.allowTests === true, proposalEngine: agentEngine,
-    authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list()
+    authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list(),
+    commandApprovalProvider: approveAgentCommand
   });
   return runAgentWithProgress(runtime, options => runtime.resume(payload.taskId, options));
 });

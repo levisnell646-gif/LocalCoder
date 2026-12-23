@@ -10,7 +10,7 @@ const { TaskStore } = require("./task-store");
 const { resolveAccessiblePath } = require("../permissions/folder-permissions");
 
 class AgentRuntime {
-  constructor({ root, model, taskDirectory, allowTests = false, modelAdapter, proposalEngine, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
+  constructor({ root, model, taskDirectory, allowTests = false, modelAdapter, proposalEngine, authorizedRoots = [], authorizedRootsProvider = null, commandApprovalProvider = null } = {}) {
     if (!root) throw new Error("Choose a workspace before starting an agent task.");
     this.root = root;
     this.model = modelAdapter || new OllamaModel({ model });
@@ -19,6 +19,7 @@ class AgentRuntime {
     this.proposalEngine = proposalEngine || null;
     this.authorizedRoots = Array.isArray(authorizedRoots) ? authorizedRoots : [];
     this.authorizedRootsProvider = typeof authorizedRootsProvider === "function" ? authorizedRootsProvider : null;
+    this.commandApprovalProvider = typeof commandApprovalProvider === "function" ? commandApprovalProvider : null;
     this.activeController = null;
     this.activeTaskId = null;
   }
@@ -53,7 +54,10 @@ class AgentRuntime {
       this.activeTaskId = null;
       return { status: "needs_clarification", objective, questions: objective.ambiguities };
     }
-    const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests, signal: controller.signal, authorizedRoots: this.authorizedRoots, authorizedRootsProvider: this.authorizedRootsProvider });
+    const executor = new ToolExecutor({
+      root: this.root, commandApproval: this.allowTests ? (this.commandApprovalProvider || true) : false,
+      signal: controller.signal, authorizedRoots: this.authorizedRoots, authorizedRootsProvider: this.authorizedRootsProvider
+    });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
     const result = await orchestrator.run(objective, {
       ...options,
@@ -91,7 +95,10 @@ class AgentRuntime {
     const objective = snapshot.objective;
     if (!objective || typeof objective.originalRequest !== "string") throw new Error("Saved task objective is invalid.");
     if (snapshot.workspaceRoot !== path.resolve(this.root)) throw new Error("This saved task belongs to a different or unverified workspace.");
-    const executor = new ToolExecutor({ root: this.root, commandApproval: this.allowTests, signal: controller.signal, authorizedRoots: this.authorizedRoots, authorizedRootsProvider: this.authorizedRootsProvider });
+    const executor = new ToolExecutor({
+      root: this.root, commandApproval: this.allowTests ? (this.commandApprovalProvider || true) : false,
+      signal: controller.signal, authorizedRoots: this.authorizedRoots, authorizedRootsProvider: this.authorizedRootsProvider
+    });
     const orchestrator = new AgentOrchestrator({ model: this.model, executor });
     const callerEvent = options.onEvent;
     const result = await orchestrator.run(objective, {
