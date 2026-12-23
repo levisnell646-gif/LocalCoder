@@ -21,7 +21,7 @@ test("recovery snapshots store original bytes and describe files that did not ex
       ]
     });
     const manifest = JSON.parse(await fs.readFile(path.join(snapshot.directory, "manifest.json"), "utf8"));
-    assert.equal(manifest.version, 1);
+    assert.equal(manifest.version, 2);
     assert.equal(manifest.id, snapshot.id);
     assert.equal(manifest.files.length, 2);
     assert.equal(manifest.files[0].existedBefore, true);
