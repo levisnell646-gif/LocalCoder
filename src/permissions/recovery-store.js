@@ -13,9 +13,9 @@ class RecoveryStore {
     const id = Date.now().toString(36) + "-" + crypto.randomUUID();
     const createdAt = new Date().toISOString();
     const snapshotDirectory = path.join(this.directory, id);
-    await fs.mkdir(path.join(snapshotDirectory, "originals"), { recursive: true });
     const manifest = { version: 1, id, createdAt, workspaceRoot: workspaceRoot || null, files: [] };
     try {
+      await fs.mkdir(path.join(snapshotDirectory, "originals"), { recursive: true });
       for (let index = 0; index < files.length; index += 1) {
         const item = files[index];
         const existed = Buffer.isBuffer(item.originalContent) || typeof item.originalContent === "string";
