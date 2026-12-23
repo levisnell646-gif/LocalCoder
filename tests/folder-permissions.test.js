@@ -109,7 +109,7 @@ test("external-folder proposals require approval and are blocked after revocatio
     const executor = new ToolExecutor({ root: workspace, authorizedRoots: grants });
     await executor.execute("propose_changes", {
       summary: "Create external helper",
-      changes: [{ path: "@external/grant-test/src/helper.js", content: "module.exports = 42;\\n" }]
+      changes: [{ path: "@external/grant-test/src/helper.js", content: "module.exports = 42;" }]
     });
     const staged = await runtime.stageProposal(executor.proposal, [{ title: "Create helper" }]);
     await assert.rejects(fs.access(path.join(external, "src", "helper.js")));
@@ -117,11 +117,11 @@ test("external-folder proposals require approval and are blocked after revocatio
     const executor2 = new ToolExecutor({ root: workspace, authorizedRoots: grants });
     await executor2.execute("propose_changes", {
       summary: "Create external helper",
-      changes: [{ path: "@external/grant-test/src/helper.js", content: "module.exports = 42;\\n" }]
+      changes: [{ path: "@external/grant-test/src/helper.js", content: "module.exports = 42;" }]
     });
     const staged2 = await runtime.stageProposal(executor2.proposal, [{ title: "Create helper" }]);
     const applied = await engine.apply(staged2.token, grants);
     assert.deepEqual(applied.applied, ["@external/grant-test/src/helper.js"]);
-    assert.equal(await fs.readFile(path.join(external, "src", "helper.js"), "utf8"), "module.exports = 42;\\n");
+    assert.equal(await fs.readFile(path.join(external, "src", "helper.js"), "utf8"), "module.exports = 42;");
   } finally { await fs.rm(base, { recursive: true, force: true }); }
 });
