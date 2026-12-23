@@ -23,6 +23,11 @@ function validateModelDecision(raw) {
   throw new Error("Model response type must be tool_call or final.");
 }
 
+function requestRequiresCodeProposal(objective) {
+  const request = String(objective?.originalRequest || "");
+  return /\b(implement|create|add|build|fix|change|modify|update|refactor|remove|delete|write|integrate|replace|rename|optimi[sz]e|extend|introduce|generate|convert|migrate|upgrade|port|make)\b/i.test(request);
+}
+
 class AgentOrchestrator {
   constructor({ model, executor, maxIterations = MAX_ITERATIONS } = {}) {
     if (!model || typeof model.respond !== "function") throw new Error("A model adapter with respond() is required.");
@@ -65,6 +70,7 @@ class AgentOrchestrator {
     }
     const recentCalls = new Map();
     let consecutiveErrors = 0;
+    let previousIncompleteFinal = null;
     const emit = async event => {
       try { await onEvent({ ...event, task: task.snapshot() }); }
       catch (error) { task.recordError(error, "event_listener"); }
@@ -129,14 +135,53 @@ class AgentOrchestrator {
         }
         const evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
         const proposal = this.executor.proposal;
-        const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations);
-        const status = verification.complete ? (proposal ? "awaiting_approval" : "completed") : "partially_completed";
+        const proposalRequired = requestRequiresCodeProposal(objective);
+        const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations, {
+          proposalRequired,
+          proposalPresent: Boolean(proposal?.changes?.length)
+        });
+        if (!verification.complete) {
+          const incompleteSignature = JSON.stringify(decision);
+          if (incompleteSignature === previousIncompleteFinal) {
+            task.transition("partially_completed");
+            task.recordObservation({ type: "verification_stalled", summary: decision.summary, verification });
+            await emit({ type: "checkpoint" });
+            return {
+              status: "partially_completed",
+              summary: "The model repeated an incomplete final response without adding evidence or making progress.",
+              evidence, verification, proposal, task: task.snapshot()
+            };
+          }
+          previousIncompleteFinal = incompleteSignature;
+          task.recordObservation({ type: "verification_feedback", summary: decision.summary, evidence, verification });
+          messages.push(
+            { role: "assistant", content: JSON.stringify(decision) },
+            { role: "user", content: JSON.stringify({
+              verificationFeedback: {
+                criteria: verification.criteria,
+                testsFailed: verification.testsFailed,
+                latestTestResults: task.testResults,
+                proposalRequired: verification.proposalRequired,
+                proposalPresent: verification.proposalPresent,
+                missingProposal: verification.missingProposal
+              },
+              instruction: verification.missingProposal
+                ? "This is a code-change request. You cannot finish without staging a proposal. Read the relevant source files, make the requested changes using propose_edits or propose_changes, validate the proposal, and then provide exact evidence. Do not list the directory again."
+                : "Your final response was premature. Continue investigating, make the requested changes through the proposal tools, run the required validation, and then provide exact evidence for every acceptance criterion. A directory listing or an unverified claim is not sufficient."
+            }) }
+          );
+          task.conversation = structuredClone(messages);
+          await emit({ type: "verification_incomplete", iteration: task.iteration, criteria: verification.criteria });
+          await emit({ type: "checkpoint" });
+          continue;
+        }
+        const status = proposal ? "awaiting_approval" : "completed";
         task.transition(status);
         task.recordObservation({ type: "final_summary", summary: decision.summary, evidence, verification });
         return { status, summary: decision.summary, evidence, verification, proposal, task: task.snapshot() };
       }
       task.transition("partially_completed");
-      return { status: "iteration_limit", summary: "Stopped at the configured iteration limit.", task: task.snapshot(), proposal: this.executor.proposal };
+      return { status: "partially_completed", summary: "Stopped at the configured iteration limit before all acceptance criteria were verified.", task: task.snapshot(), proposal: this.executor.proposal };
     } catch (error) {
       if (signal?.aborted && !task.cancelled) task.cancel();
       if (task.cancelled) {
@@ -164,7 +209,10 @@ function validateAcceptanceEvidence(evidence, objective) {
   });
 }
 
-function verifyAcceptanceEvidence(objective, evidence, testResults = [], observations = []) {
+function verifyAcceptanceEvidence(objective, evidence, testResults = [], observations = [], {
+  proposalRequired = false,
+  proposalPresent = false
+} = {}) {
   const byId = new Map(evidence.map(item => [item.criterionId, item]));
   const observedCorpus = JSON.stringify({ observations, testResults });
   const criteria = objective.acceptanceCriteria.map(criterion => {
@@ -179,7 +227,16 @@ function verifyAcceptanceEvidence(objective, evidence, testResults = [], observa
   for (const result of testResults) if (result && typeof result.command === "string") latestByCommand.set(result.command, result);
   const testsFailed = [...latestByCommand.values()].some(result => result.passed === false);
   const allPassed = criteria.every(item => item.status === "passed") && !testsFailed;
-  return { complete: allPassed, criteria, testsFailed, testsRun: testResults.length };
+  const missingProposal = proposalRequired && !proposalPresent;
+  return {
+    complete: allPassed && !missingProposal,
+    criteria,
+    testsFailed,
+    testsRun: testResults.length,
+    proposalRequired,
+    proposalPresent,
+    missingProposal
+  };
 }
 
-module.exports = { AgentOrchestrator, validateModelDecision, validateAcceptanceEvidence, verifyAcceptanceEvidence, MAX_ITERATIONS };
+module.exports = { AgentOrchestrator, validateModelDecision, validateAcceptanceEvidence, verifyAcceptanceEvidence, requestRequiresCodeProposal, MAX_ITERATIONS };
