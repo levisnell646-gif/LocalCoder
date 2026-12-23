@@ -266,6 +266,28 @@ function renderProposal(proposal) {
     item.textContent = step;
     plan.append(item);
   }
+  const recommendationPanel = $("proposal-test-recommendations");
+  recommendationPanel.replaceChildren();
+  recommendationPanel.hidden = !proposal.testSelection;
+  if (proposal.testSelection) {
+    const heading = document.createElement("strong");
+    heading.textContent = "Suggested tests";
+    const note = document.createElement("p");
+    note.textContent = proposal.testSelection.note || "Recommendations are heuristic. Run the full applicable test suite.";
+    const list = document.createElement("ul");
+    for (const testPath of proposal.testSelection.files || []) {
+      const item = document.createElement("li");
+      const reason = (proposal.testSelection.reasons || []).find(entry => entry.path === testPath);
+      item.textContent = testPath + (reason ? " — " + reason.method.replace(/-/g, " ") : "");
+      list.append(item);
+    }
+    if (!list.children.length) {
+      const item = document.createElement("li");
+      item.textContent = "No test files were discovered. Run the project's documented checks manually.";
+      list.append(item);
+    }
+    recommendationPanel.append(heading, note, list);
+  }
   const files = $("proposal-files");
   files.replaceChildren();
   for (const change of proposal.changes) {

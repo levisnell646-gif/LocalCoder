@@ -8,6 +8,7 @@ const { ToolExecutor } = require("./tool-executor");
 const { AgentOrchestrator } = require("./orchestrator");
 const { TaskStore } = require("./task-store");
 const { resolveAccessiblePath } = require("../permissions/folder-permissions");
+const { recommendRelevantTests } = require("./test-selection");
 
 class AgentRuntime {
   constructor({ root, model, taskDirectory, allowTests = false, modelAdapter, proposalEngine, authorizedRoots = [], authorizedRootsProvider = null, commandApprovalProvider = null } = {}) {
@@ -168,10 +169,23 @@ class AgentRuntime {
       snapshots.push({ path: target.relativePath, displayPath: target.displayPath, grantId: target.grantId,
         content: change.content, originalHash, originalContent });
     }
+    let testSelection = null;
+    const workspaceChanges = proposal.changes.filter(change => !change.path.replace(/\\/g, "/").startsWith("@external/")).map(change => change.path);
+    if (workspaceChanges.length) {
+      try { testSelection = await recommendRelevantTests(root, workspaceChanges); }
+      catch (error) {
+        testSelection = { files: [], reasons: [], fallbackToAllTests: true, method: "unavailable",
+          scannedFiles: 0, truncated: true,
+          note: "Automatic test recommendations could not be generated: " + error.message };
+      }
+    } else {
+      testSelection = await recommendRelevantTests(root, proposal.changes.map(change => change.path));
+    }
     const token = crypto.randomUUID();
     this.proposalEngine.pending.set(token, { root, snapshots, expiresAt: Date.now() + 15 * 60 * 1000 });
     return { token, summary: proposal.summary, plan: plan.map(step => step.title), fileCount: snapshots.length,
-      changes: snapshots.map(item => ({ path: item.displayPath, content: item.content, before: item.originalContent })) };
+      changes: snapshots.map(item => ({ path: item.displayPath, content: item.content, before: item.originalContent })),
+      testSelection };
   }
 }
 
