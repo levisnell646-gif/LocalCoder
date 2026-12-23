@@ -1,24 +1,60 @@
 # LocalCoder
 
-A fully local coding agent designed to inspect, plan, edit, test, and verify software projects using locally hosted language models.
+A local-first desktop coding agent built around locally hosted language models.
 
-## Status
+## Current foundation
 
-Early development. The initial target is Windows, with Ollama as the first local model runtime. Model inference is intended to run on the user's machine; no paid model API is required.
+- Windows-friendly Electron desktop shell, workspace picker, project browser and local Ollama chat.
+- Bounded workspace context collection with task-relevance ranking.
+- Objective engine that preserves the exact original request and establishes requirements, constraints, exclusions, ambiguities and verifiable acceptance criteria.
+- Project tools for listing, searching and reading files, finding declared symbols and textual references, inspecting imports/tests and common project manifests, mapping resolvable local dependency edges, recommending related tests with an explicit heuristic/fallback label, inspecting Git status/diff statistics, running explicitly approved test commands, and staging changes for review.
+- Exact-match targeted edit proposals for existing files, with ambiguity checks and preservation of earlier staged changes.
+- Proposal validation by copying the workspace, applying staged changes to that copy, and running explicitly approved tests/checks before human approval. This is a disposable working copy, not an operating-system security sandbox; commands still run with the current user's permissions.
+- Multi-step model/tool orchestration exposed through the desktop UI, with structured protocol validation, iteration limits, repeated-call blocking, cancellation state, action history and explicit task states.
+- Lightweight language-aware symbol, import and test-file indexing for JavaScript, Python, Rust, Go, Java and C#.
+- Approval-gated file proposals; the tool framework never writes proposed files directly.
+- Acceptance-evidence verification that treats missing evidence as unverified.
+- Local task snapshot persistence under the Electron user-data directory, checkpointed throughout agent activity.
+- Workspace boundary checks, symlink restrictions, bounded file/search sizes and command allowlists.
 
-## Core principles
+## Requirements
 
-- Restrict all file operations to an explicitly selected workspace.
-- Present plans and diffs before applying changes.
-- Require approval for file writes and potentially risky terminal commands.
-- Keep an auditable record of tool activity and verification results.
-- Never report success unless the relevant checks actually ran and passed.
+- Node.js 20 or newer
+- npm
+- Ollama installed locally
+- A coding model downloaded in Ollama
 
-## Planned components
+## Run
 
-- Desktop application shell
-- Local model/runtime adapter
-- Workspace inspection and search
-- Structured planning and bounded agent loop
-- Approval-gated file editing and terminal execution
-- Test runner, diff review, and audit log
+```powershell
+npm install
+ollama pull qwen2.5-coder:7b
+npm start
+```
+
+Model size is only an example. Choose a model and quantization that fit the computer's RAM and GPU memory.
+
+## Test
+
+```powershell
+npm test
+npm run check
+```
+
+## Agent core
+
+The main-process API exposes `localcoder.runAgent({ model, request, allowTests })` through the preload bridge. The agent first analyzes the request, then investigates the selected workspace through tools, iterates with Ollama, and can stage proposed file contents for human review. Test execution is disabled unless the caller explicitly sets `allowTests: true`; only fixed commands for npm, Python pytest, Cargo, Go, Maven, and dotnet are permitted by the executor. Proposed changes are not written by the tool loop.
+
+The earlier one-shot proposal workflow remains available. The multi-step runtime is available through the Run multi-step agent button. Runtime-generated proposals enter the same before/after review panel and approval-gated write path.
+
+## Task continuity and controls
+
+The multi-step agent reports live progress, supports cancellation of an in-flight Ollama request or approved test process, and saves task checkpoints. After reopening a workspace, LocalCoder can offer the most recent resumable task belonging to that exact workspace. A task awaiting file approval is intentionally not resumed after an app restart because its temporary approval token is not persisted; regenerate or review a fresh proposal instead.
+
+## Important limitations
+
+This is a substantial working foundation, not production-grade autonomous coding. Full parser-based symbol resolution and dependency graphs remain incomplete. Targeted edits are exact-match text transformations rather than syntax-aware patches. Proposal validation runs checks against a disposable workspace copy, but this is not an OS-level sandbox: project scripts still run with the current user's permissions and may access network resources or files outside the copy. The normal approved test tool runs checks in the selected workspace. Robust multi-file transactional rollback, automatic test selection, stronger process isolation, and broad end-to-end benchmarks remain incomplete. The model's acceptance claims are not trusted by themselves; evidence is recorded and missing evidence remains unverified. Local model quality and behavior must be tested on the actual computer and selected Ollama model.
+
+## Privacy and safety
+
+Inference is sent to the local Ollama loopback endpoint. No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and bounded in size. It does not receive arbitrary shell access or install packages. Proposed file changes require human approval. The agent can run only fixed allowlisted commands (npm test/check, Python pytest, Cargo test, Go test, Maven test, or dotnet test), and only when the user enables test approval. These commands may execute project-defined scripts; review those scripts before approving them. Proposal validation excludes common secret files and symlinks from its disposable copy, but the process is not OS-sandboxed and retains the current user's permissions.
