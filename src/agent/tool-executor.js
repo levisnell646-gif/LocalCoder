@@ -143,6 +143,8 @@ async function getNpmScriptInfo(root, scriptName) {
     script: scriptName,
     command: "npm run " + scriptName,
     scriptBody: scripts[scriptName],
+    preScriptBody: typeof scripts["pre" + scriptName] === "string" ? scripts["pre" + scriptName] : null,
+    postScriptBody: typeof scripts["post" + scriptName] === "string" ? scripts["post" + scriptName] : null,
     hasPreHook: typeof scripts["pre" + scriptName] === "string",
     hasPostHook: typeof scripts["post" + scriptName] === "string"
   };
@@ -151,7 +153,7 @@ async function getNpmScriptInfo(root, scriptName) {
 async function runNpmScript(root, scriptInfo, timeoutMs = 180000, signal) {
   const current = await getNpmScriptInfo(root, scriptInfo?.script);
   if (current.scriptBody !== scriptInfo.scriptBody ||
-      current.hasPreHook !== scriptInfo.hasPreHook || current.hasPostHook !== scriptInfo.hasPostHook) {
+      current.preScriptBody !== scriptInfo.preScriptBody || current.postScriptBody !== scriptInfo.postScriptBody) {
     throw new Error("The project script changed after approval. Review and approve the updated command before running it.");
   }
   return runSpawnedCommand(root, current.command, "npm", ["run", current.script], true, timeoutMs, signal);

@@ -42,16 +42,18 @@ async function approveAgentCommand(request) {
   const command = typeof request?.command === "string" ? request.command : "an unknown command";
   const purpose = request?.purpose === "project-script" ? "project script" :
     request?.purpose === "proposal-validation" ? "proposal validation" : "test/check command";
-  const scriptDetail = request?.purpose === "project-script"
-    ? "\npackage.json script: " + String(request.scriptBody || "").slice(0, 1200) +
-      (request.hasPreHook ? "\nA pre-script hook will also run." : "") +
-      (request.hasPostHook ? "\nA post-script hook will also run." : "")
-    : "";
+  const scriptLines = [];
+  if (request?.purpose === "project-script") {
+    scriptLines.push("package.json script: " + String(request.scriptBody || "").slice(0, 700));
+    if (request.hasPreHook) scriptLines.push("pre" + request.script + ": " + String(request.preScriptBody || "").slice(0, 500));
+    if (request.hasPostHook) scriptLines.push("post" + request.script + ": " + String(request.postScriptBody || "").slice(0, 500));
+  }
+  const scriptDetail = scriptLines.length ? "\n" + scriptLines.join("\n").slice(0, 2200) : "";
   const answer = await dialog.showMessageBox(mainWindow, {
     type: "warning", buttons: ["Cancel", "Run this command"], defaultId: 0, cancelId: 0,
     title: "Approve " + purpose + "?",
     message: "Allow LocalCoder to run " + command + "?",
-    detail: "This command runs with the permissions of your current Windows account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
+    detail: "This command runs with the permissions of your current operating-system account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
   });
   return answer.response === 1;
 }

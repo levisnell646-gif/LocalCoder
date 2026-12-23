@@ -49,6 +49,8 @@ test("approved project scripts run with argument-based npm invocation and report
     assert.equal(approvals[0].command, "npm run verify");
     assert.equal(approvals[0].hasPreHook, true);
     assert.equal(approvals[0].hasPostHook, true);
+    assert.equal(approvals[0].preScriptBody, "node --version");
+    assert.equal(approvals[0].postScriptBody, "node --version");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -81,5 +83,22 @@ test("script execution stays disabled unless the agent command permission is ena
   try {
     const executor = new ToolExecutor({ root, commandApproval: false });
     await assert.rejects(executor.execute("run_project_script", { script: "verify" }), /requires explicit approval/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("project-script approval becomes invalid if a pre or post lifecycle hook changes", async () => {
+  const root = await createProject({
+    preverify: "node --version",
+    verify: "node --version",
+    postverify: "node --version"
+  });
+  try {
+    const info = await getNpmScriptInfo(root, "verify");
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({
+      name: "localcoder-script-fixture",
+      version: "1.0.0",
+      scripts: { preverify: "node --version", verify: "node --version", postverify: "node -e 1" }
+    }));
+    await assert.rejects(runNpmScript(root, info), /changed after approval/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
