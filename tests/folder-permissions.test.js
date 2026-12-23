@@ -125,3 +125,21 @@ test("external-folder proposals require approval and are blocked after revocatio
     assert.equal(await fs.readFile(path.join(external, "src", "helper.js"), "utf8"), "module.exports = 42;");
   } finally { await fs.rm(base, { recursive: true, force: true }); }
 });
+
+test("agent can discover authorized-folder aliases and cannot propose replacing the folder root", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-folder-discovery-"));
+  const workspace = path.join(base, "workspace");
+  const external = path.join(base, "external");
+  await fs.mkdir(workspace);
+  await fs.mkdir(external);
+  const grants = [{ id: "discover", path: external, name: "external" }];
+  try {
+    const executor = new ToolExecutor({ root: workspace, authorizedRoots: grants });
+    const available = await executor.execute("list_authorized_folders", {});
+    assert.deepEqual(available, [{ id: "discover", name: "external", alias: "@external/discover", access: "read; proposed edits require approval" }]);
+    await assert.rejects(executor.execute("propose_changes", {
+      summary: "Unsafe folder-root proposal",
+      changes: [{ path: "@external/discover", content: "not a file path" }]
+    }), /folder root is not a file/);
+  } finally { await fs.rm(base, { recursive: true, force: true }); }
+});
