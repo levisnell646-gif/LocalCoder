@@ -659,12 +659,12 @@ test("proposal staging rejects malformed CommonJS JavaScript without executing i
     const executor = new ToolExecutor({ root });
     await assert.rejects(executor.execute("propose_changes", {
       summary: "Add malformed utility",
-      changes: [{ path: "src/agent/text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' '; }" }]
+      changes: [{ path: "text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' '; }" }]
     }), /JavaScript syntax error/);
     assert.equal(executor.proposal, null);
     const valid = await executor.execute("propose_changes", {
       summary: "Add valid utility",
-      changes: [{ path: "src/agent/text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' ').trim(); }\nmodule.exports = { normalizeWhitespace };\n" }]
+      changes: [{ path: "text-utils.js", content: "function normalizeWhitespace(value) { return value.replace(/\\s+/g, ' ').trim(); }\nmodule.exports = { normalizeWhitespace };\n" }]
     });
     assert.equal(valid.stagedForHumanReview, true);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
