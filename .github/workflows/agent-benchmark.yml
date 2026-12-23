@@ -32,11 +32,11 @@ jobs:
           curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
 
       - name: Download a small coding model
-        run: ollama pull qwen2.5-coder:1.5b
+        run: ollama pull qwen2.5-coder:3b
 
       - name: Run real LocalCoder agent benchmark
         env:
-          OLLAMA_MODEL: qwen2.5-coder:1.5b
+          OLLAMA_MODEL: qwen2.5-coder:3b
         run: node scripts/run-agent-benchmark.js
 
       - name: Upload benchmark report

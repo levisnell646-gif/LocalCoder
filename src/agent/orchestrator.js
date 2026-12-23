@@ -23,6 +23,11 @@ function validateModelDecision(raw) {
   throw new Error("Model response type must be tool_call or final.");
 }
 
+function requestRequiresCodeProposal(objective) {
+  const request = String(objective?.originalRequest || "");
+  return /\\b(implement|create|add|build|fix|change|modify|update|refactor|remove|delete|write|integrate|replace|rename|optimi[sz]e|extend|introduce|generate|convert|migrate|upgrade|port|make)\\b/i.test(request);
+}
+
 class AgentOrchestrator {
   constructor({ model, executor, maxIterations = MAX_ITERATIONS } = {}) {
     if (!model || typeof model.respond !== "function") throw new Error("A model adapter with respond() is required.");
@@ -130,7 +135,11 @@ class AgentOrchestrator {
         }
         const evidence = validateAcceptanceEvidence(decision.acceptanceEvidence, objective);
         const proposal = this.executor.proposal;
-        const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations);
+        const proposalRequired = requestRequiresCodeProposal(objective);
+        const verification = verifyAcceptanceEvidence(objective, evidence, task.testResults, task.observations, {
+          proposalRequired,
+          proposalPresent: Boolean(proposal?.changes?.length)
+        });
         if (!verification.complete) {
           const incompleteSignature = JSON.stringify(decision);
           if (incompleteSignature === previousIncompleteFinal) {
@@ -151,9 +160,14 @@ class AgentOrchestrator {
               verificationFeedback: {
                 criteria: verification.criteria,
                 testsFailed: verification.testsFailed,
-                latestTestResults: task.testResults
+                latestTestResults: task.testResults,
+                proposalRequired: verification.proposalRequired,
+                proposalPresent: verification.proposalPresent,
+                missingProposal: verification.missingProposal
               },
-              instruction: "Your final response was premature. Do not stop. Continue investigating, make the requested changes through the proposal tools, run the required validation, and then provide exact evidence for every acceptance criterion. A directory listing or an unverified claim is not sufficient."
+              instruction: verification.missingProposal
+                ? "This is a code-change request. You cannot finish without staging a proposal. Read the relevant source files, make the requested changes using propose_edits or propose_changes, validate the proposal, and then provide exact evidence. Do not list the directory again."
+                : "Your final response was premature. Continue investigating, make the requested changes through the proposal tools, run the required validation, and then provide exact evidence for every acceptance criterion. A directory listing or an unverified claim is not sufficient."
             }) }
           );
           task.conversation = structuredClone(messages);
@@ -195,7 +209,10 @@ function validateAcceptanceEvidence(evidence, objective) {
   });
 }
 
-function verifyAcceptanceEvidence(objective, evidence, testResults = [], observations = []) {
+function verifyAcceptanceEvidence(objective, evidence, testResults = [], observations = [], {
+  proposalRequired = false,
+  proposalPresent = false
+} = {}) {
   const byId = new Map(evidence.map(item => [item.criterionId, item]));
   const observedCorpus = JSON.stringify({ observations, testResults });
   const criteria = objective.acceptanceCriteria.map(criterion => {
@@ -210,7 +227,16 @@ function verifyAcceptanceEvidence(objective, evidence, testResults = [], observa
   for (const result of testResults) if (result && typeof result.command === "string") latestByCommand.set(result.command, result);
   const testsFailed = [...latestByCommand.values()].some(result => result.passed === false);
   const allPassed = criteria.every(item => item.status === "passed") && !testsFailed;
-  return { complete: allPassed, criteria, testsFailed, testsRun: testResults.length };
+  const missingProposal = proposalRequired && !proposalPresent;
+  return {
+    complete: allPassed && !missingProposal,
+    criteria,
+    testsFailed,
+    testsRun: testResults.length,
+    proposalRequired,
+    proposalPresent,
+    missingProposal
+  };
 }
 
-module.exports = { AgentOrchestrator, validateModelDecision, validateAcceptanceEvidence, verifyAcceptanceEvidence, MAX_ITERATIONS };
+module.exports = { AgentOrchestrator, validateModelDecision, validateAcceptanceEvidence, verifyAcceptanceEvidence, requestRequiresCodeProposal, MAX_ITERATIONS };

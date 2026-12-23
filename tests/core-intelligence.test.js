@@ -6,7 +6,7 @@ const path = require("node:path");
 const { createObjectiveDraft, establishObjective, assertObjectivePreserved } = require("../src/agent/objective-engine");
 const { createInitialPlan, validatePlan } = require("../src/agent/planner");
 const { TaskState } = require("../src/agent/task-state");
-const { validateModelDecision, AgentOrchestrator, verifyAcceptanceEvidence } = require("../src/agent/orchestrator");
+const { validateModelDecision, AgentOrchestrator, verifyAcceptanceEvidence, requestRequiresCodeProposal } = require("../src/agent/orchestrator");
 const { ToolExecutor } = require("../src/agent/tool-executor");
 const { TaskStore } = require("../src/agent/task-store");
 
@@ -113,11 +113,16 @@ test("orchestrator continues after a premature final response with unverified cr
   const executor = {
     proposal: null,
     async execute(tool, args) {
-      assert.equal(tool, "read_file");
-      assert.equal(args.path, "src/greeting.js");
-      const result = { content: "module.exports = greet;\\nassert.equal(greet('A'), 'Hello, A!');" };
-      this.taskState.recordObservation({ type: "tool_result", tool, result });
-      return result;
+      if (tool === "read_file") {
+        assert.equal(args.path, "src/greeting.js");
+        const result = { content: "module.exports = greet;\\nassert.equal(greet('A'), 'Hello, A!');" };
+        this.taskState.recordObservation({ type: "tool_result", tool, result });
+        return result;
+      }
+      assert.equal(tool, "propose_changes");
+      this.proposal = { summary: args.summary, changes: args.changes };
+      this.taskState.recordObservation({ type: "proposal_staged", files: [{ path: "greeting.js", contentExcerpt: args.changes[0].content }] });
+      return { staged: true };
     }
   };
   let calls = 0;
@@ -126,9 +131,37 @@ test("orchestrator continues after a premature final response with unverified cr
     executor
   });
   const result = await orchestrator.run(taskObjective);
-  assert.equal(calls, 3);
-  assert.equal(result.status, "completed");
+  assert.equal(calls, 4);
+  assert.equal(result.status, "awaiting_approval");
   assert.ok(result.task.observations.some(item => item.type === "verification_feedback"));
+});
+
+test("coding requests require a staged proposal before completion", () => {
+  const coding = objective();
+  assert.equal(requestRequiresCodeProposal(coding), true);
+  const evidence = [
+    { criterionId: "AC-1", status: "passed", evidence: "File inspected" },
+    { criterionId: "AC-2", status: "passed", evidence: "Tests passed" }
+  ];
+  const observations = [{ type: "tool_result", result: { content: "File inspected Tests passed" } }];
+  const withoutProposal = verifyAcceptanceEvidence(coding, evidence, [], observations, {
+    proposalRequired: true, proposalPresent: false
+  });
+  assert.equal(withoutProposal.complete, false);
+  assert.equal(withoutProposal.missingProposal, true);
+  const withProposal = verifyAcceptanceEvidence(coding, evidence, [], observations, {
+    proposalRequired: true, proposalPresent: true
+  });
+  assert.equal(withProposal.complete, true);
+});
+
+test("read-only requests do not require a code proposal", () => {
+  const readOnly = establishObjective(createObjectiveDraft("Explain how the objective engine works."), {
+    canonicalObjective: "Explain the objective engine.",
+    requirements: [], constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{ id: "AC-1", description: "Explain the objective engine.", verification: "Cite inspected source." }]
+  });
+  assert.equal(requestRequiresCodeProposal(readOnly), false);
 });
 
 test("acceptance verifier never marks missing evidence as passed", () => {

@@ -8,7 +8,7 @@ const { AgentRuntime } = require("../src/agent/agent-runtime");
 const repo = path.resolve(__dirname, "..");
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-agent-benchmark-"));
 const workspace = path.join(temp, "workspace");
-const model = process.env.OLLAMA_MODEL || "qwen2.5-coder:1.5b";
+const model = process.env.OLLAMA_MODEL || "qwen2.5-coder:3b";
 const events = [];
 const report = {
   benchmark: "LocalCoder Task 1 - self-edit whitespace utility",
@@ -77,6 +77,7 @@ try {
   report.agent = {
     status: result.status,
     summary: result.summary || null,
+    verification: result.verification || null,
     error: result.error || null,
     iterations: result.task?.iteration ?? null,
     taskErrors: result.task?.errors || [],
