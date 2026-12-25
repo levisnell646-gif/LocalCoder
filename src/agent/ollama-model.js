@@ -1,5 +1,6 @@
 const { extractJson } = require("./agent-engine");
 const { establishObjective } = require("./objective-engine");
+const { requestClauses, analyzeComplexObjective } = require("./instruction-coverage");
 
 const textArray = { type: "array", items: { type: "string" } };
 const objectiveSchema = {
@@ -42,10 +43,12 @@ class OllamaModel {
   }
 
   async analyzeObjective(draft, { signal } = {}) {
+    const clauses = requestClauses(draft.originalRequest);
+    if (clauses.length > 1) return analyzeComplexObjective(this, draft, clauses, signal);
     const raw = await this.chat([
       {
         role: "system",
-        content: "Return one JSON object matching the provided schema. Preserve the exact intended scope; copy the original request into canonicalObjective. Requirements: requested actions. Constraints and exclusions: ONLY restrictions explicitly written by the user; never invent restrictions on tests or other files. If none, use []. For simple tasks use one concise observable acceptance criterion (id AC-1, description, verification); for larger tasks cover all requested outcomes. Ambiguities: [] if the request is actionable. Standard programming and arithmetic terms (e.g. product means multiplication) are not ambiguities. Only list a missing decision that genuinely prevents progress. Do not claim file inspection."
+        content: "Return one JSON object matching the provided schema. Preserve the exact intended scope; copy the original request into canonicalObjective. Requirements: requested actions. Constraints and exclusions: ONLY restrictions explicitly written by the user; never invent restrictions on tests or other files. If none, use []. Use a separate observable acceptance criterion for each requested action, restriction, exception, and condition, even inside a single sentence. Ambiguities: [] if the request is actionable. Standard programming and arithmetic terms (e.g. product means multiplication) are not ambiguities. Only list a missing decision that genuinely prevents progress. Do not claim file inspection."
       },
       {
         role: "user",
