@@ -60,3 +60,17 @@ test("Ollama objective analysis still rejects missing acceptance criteria", asyn
     /At least one and no more than 30 acceptance criteria/
   );
 });
+
+test("objective analysis requests a structured schema and disables thinking for concise output", async () => {
+  const model = new OllamaModel({ model: "qwen3:4b" });
+  let opts;
+  model.chat = async (messages, options) => {
+    opts = options;
+    return JSON.stringify(validAnalysis({ canonicalObjective: "Fix multiply." }));
+  };
+  await model.analyzeObjective(createObjectiveDraft("Fix multiply."));
+  assert.equal(opts.think, false);
+  assert.equal(opts.format.type, "object");
+  assert.ok(opts.format.required.includes("canonicalObjective"));
+  assert.ok(opts.format.required.includes("acceptanceCriteria"));
+});

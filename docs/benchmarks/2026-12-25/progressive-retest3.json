@@ -1,0 +1,63 @@
+{
+  "model": "qwen3:4b",
+  "mode": "guided fixture benchmark; not full autonomous runtime",
+  "results": [
+    {
+      "name": "7. real objective adapter",
+      "status": "passed",
+      "elapsedMs": 44177,
+      "objective": {
+        "id": "abdcd711-1cc5-45a2-9bcf-a8b6630cc01b",
+        "originalRequest": "Fix multiply in src/math.js to return the product. Keep the export unchanged.",
+        "canonicalObjective": "Fix multiply in src/math.js to return the product. Keep the export unchanged.",
+        "requirements": [
+          "Fix multiply in src/math.js to return the product",
+          "Keep the export unchanged"
+        ],
+        "constraints": [
+          "Only restrictions explicitly written by the user; never invent restrictions on tests or other files"
+        ],
+        "exclusions": [],
+        "acceptanceCriteria": [
+          {
+            "id": "AC-1",
+            "description": "The multiply function in src/math.js returns the product of its two arguments",
+            "verification": "When the multiply function is called with two numbers, it returns the result of multiplying those numbers (e.g., multiply(2, 3) returns 6)",
+            "status": "pending",
+            "evidence": []
+          }
+        ],
+        "ambiguities": [],
+        "status": "ready",
+        "createdAt": "2026-12-25T22:23:30.197Z",
+        "updatedAt": "2026-12-25T22:24:14.373Z"
+      }
+    },
+    {
+      "name": "8. run a created review-only specialist",
+      "status": "passed",
+      "elapsedMs": 14396,
+      "toolAttempts": [
+        {
+          "value": {
+            "tool": "read_file",
+            "path": "src/math.js"
+          },
+          "tokens": 16,
+          "raw": "{\"tool\": \"read_file\", \"path\": \"src/math.js\"}"
+        }
+      ],
+      "reviewAttempts": [
+        {
+          "value": {
+            "observed": "return a + b;",
+            "replacement": "return a * b;"
+          },
+          "tokens": 24,
+          "raw": "{\n  \"observed\": \"return a + b;\",\n  \"replacement\": \"return a * b;\"\n}"
+        }
+      ],
+      "approvalStillRequired": true
+    }
+  ]
+}
