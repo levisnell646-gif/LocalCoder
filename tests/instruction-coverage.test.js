@@ -81,3 +81,99 @@ test("numbered list markers stay attached to their instruction", () => {
     "1. Read src/math.js.", "2. Keep the export unchanged.", "3. Do not edit tests."
   ]);
 });
+
+test("large requests advance in bounded batches with global ids", async () => {
+  const model = new OllamaModel({model:"qwen3:4b"});
+  const batches = [];
+  model.chat = async (messages, options) => {
+    const ids = JSON.parse(messages[1].content).instructions.map(entry => entry.id);
+    batches.push(ids);
+    assert.equal(options.timeoutMs, 60000);
+    assert.ok(options.numPredict <= 352);
+    return JSON.stringify({items:ids.map(id=>item(id))});
+  };
+  const result = await model.analyzeObjective(createObjectiveDraft(Array.from({length:9},(_,i)=>"Task "+i+".").join("\n")));
+  assert.deepEqual(batches,[[1,2,3,4],[5,6,7,8],[9]]);
+  assert.equal(result.acceptanceCriteria.length,9);
+});
+
+test("timeout splits a batch without dropping any instruction", async () => {
+  const model = new OllamaModel({model:"qwen3:4b"});
+  const batches = [];
+  model.chat = async (messages, options) => {
+    const ids = JSON.parse(messages[1].content).instructions.map(entry => entry.id);
+    batches.push(ids);
+    if (ids.length===4) throw new DOMException("Timed out","TimeoutError");
+    return JSON.stringify({items:ids.map(id=>item(id))});
+  };
+  const result = await model.analyzeObjective(createObjectiveDraft(request));
+  assert.deepEqual(batches,[[1,2,3,4],[1,2],[3,4]]);
+  assert.equal(result.acceptanceCriteria.length,4);
+});
+
+test("persistent timeouts fail closed with a bounded number of calls", async () => {
+  const model = new OllamaModel({model:"qwen3:4b"});
+  let calls=0;
+  model.chat = async()=>{calls++;throw new DOMException("Timed out","TimeoutError");};
+  await assert.rejects(model.analyzeObjective(createObjectiveDraft(request)),/timed out/i);
+  assert.equal(calls,3);
+});
+
+test("non-timeout transport failures are not retried", async () => {
+  const model = new OllamaModel({model:"qwen3:4b"});
+  let calls=0;
+  model.chat=async()=>{calls++;throw new Error("Transport denied");};
+  await assert.rejects(model.analyzeObjective(createObjectiveDraft(request)),/Transport denied/);
+  assert.equal(calls,1);
+});
+
+test("cancellation after a valid batch prevents further work", async () => {
+  const model = new OllamaModel({model:"qwen3:4b"});
+  const controller=new AbortController();
+  let calls=0;
+  model.chat=async()=>{calls++;controller.abort(new Error("Cancelled"));return full();};
+  await assert.rejects(model.analyzeObjective(createObjectiveDraft(request),{signal:controller.signal}),/Cancelled/);
+  assert.equal(calls,1);
+});
+
+test("Ollama sends token cap and retains the configured timeout ceiling", async () => {
+  const model = new OllamaModel({model:"qwen3:4b",timeoutMs:1000});
+  const originalFetch = global.fetch;
+  try {
+    global.fetch = async (url, options) => {
+      assert.equal(url,"http://127.0.0.1:11434/api/chat");
+      const body=JSON.parse(options.body);
+      assert.equal(body.options.num_predict,192);
+      assert.equal(body.think,false);
+      assert.ok(options.signal instanceof AbortSignal);
+      return {ok:true,json:async()=>({message:{content:"{}"}})};
+    };
+    await model.chat([], {think:false,numPredict:192,timeoutMs:60000});
+  } finally {global.fetch=originalFetch;}
+});
+
+test("held-out lexical screen does not pass echoed original clauses alone", () => {
+  const {cases,grade}=require("../scripts/instruction-heldout");
+  const [prompt, expected]=cases[0];
+  const output=checkedClauseAnalysis(createObjectiveDraft(prompt),requestClauses(prompt),JSON.stringify({
+    items:[item(1),item(2)]
+  }));
+  const scored=grade(prompt,output,expected);
+  assert.equal(scored.structuralPass,true);
+  assert.equal(scored.lexicalPass,false);
+});
+
+test("approval and conditional restrictions survive incorrect model classification", () => {
+  const prompt="Create report.md. Ask before running commands. If tests fail, stop. Leave config.js untouched.";
+  const parts=requestClauses(prompt);
+  const result=checkedClauseAnalysis(createObjectiveDraft(prompt),parts,JSON.stringify({items:parts.map((_,i)=>item(i+1))}));
+  assert.deepEqual(result.constraints,parts.slice(1));
+});
+
+test("circular instruction-text checks are rejected rather than accepted as outcome evidence", () => {
+  for (const check of ["Instruction text matches request", "Instruction text: 'Fix src/math.js'"]) {
+    const items=clauses.map((_,i)=>item(i+1));
+    items[0].check=check;
+    assert.throws(()=>checkedClauseAnalysis(createObjectiveDraft(request),clauses,JSON.stringify({items})),/observable outcome check/);
+  }
+});

@@ -56,6 +56,12 @@ function checkedClauseAnalysis(draft, clauses, raw) {
         [item.meaning, item.check, item.question].some(value => value.length > 800)) {
       throw new Error("Each instruction needs a bounded meaning and observable check.");
     }
+    // A statement that merely matches the instruction text does not verify
+    // the requested outcome. Reject known circular forms rather than accept
+    // them as evidence; this is not a general semantic verifier.
+    if (/^instruction text(?:\s*:|\s+matches\b)/i.test(item.check.trim())) {
+      throw new Error("Each instruction needs an observable outcome check, not an instruction-text match.");
+    }
     items.set(item.id, item);
   }
   const constraints = [], ambiguities = [], acceptanceCriteria = [];
@@ -64,7 +70,7 @@ function checkedClauseAnalysis(draft, clauses, raw) {
     // A classification never removes an instruction or substitutes a model's
     // paraphrase for the original restriction.
     if (item.kind === "restriction" ||
-        /\b(?:do not|don't|never|must not|without|only|keep|preserve|unchanged|unless|no)\b/i.test(source)) {
+        /\b(?:do not|don't|never|must not|without|only|keep|preserve|unchanged|unless|no|before|after|until|if|when|except|instead|avoid|retain|leave|stop|approval|permission|must)\b/i.test(source)) {
       constraints.push(source);
     }
     if (item.question.trim()) ambiguities.push("Instruction " + (i + 1) + ": " + item.question.trim());
@@ -84,20 +90,64 @@ function checkedClauseAnalysis(draft, clauses, raw) {
   });
 }
 
+// Separate small batches limit generation cost. A failed batch cannot erase
+// coverage already validated for another batch. No partial objective is returned.
+const BATCH_SIZE = 4;
+const ANALYSIS_BUDGET_MS = 180000;
 async function analyzeComplexObjective(model, draft, clauses, signal) {
   if (clauses.length > 30) throw new Error("Too many instruction clauses for one task; split the request into smaller tasks.");
+  const deadline = AbortSignal.timeout(ANALYSIS_BUDGET_MS);
+  const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const numbered = clauses.map((text, index) => ({ id: index + 1, text }));
-  const system = "Analyze every numbered instruction in the context of the entire request. Return items with the same integer ids exactly once. kind: action, restriction or context. meaning: concise intended behavior, preserving names, negations, conditions and exceptions. check: how to verify that exact instruction, including what must remain unchanged. question: empty string unless a decision truly blocks progress. Do not add restrictions or claim anything was done. Keep entries short.";
-  let failure;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (signal?.aborted) throw signal.reason;
-    const raw = await model.chat([
-      { role: "system", content: system },
-      { role: "user", content: JSON.stringify({ request: draft.originalRequest, instructions: numbered, ...(failure ? { correction: failure } : {}) }) }
-    ], { signal, format: clauseSchema, think: false });
-    try { return checkedClauseAnalysis(draft, clauses, raw); }
-    catch (error) { failure = error.message; }
+  const system = "Analyze only the listed instructions using the full request as context. Return each id once. kind: action, restriction or context. meaning: intended behavior, preserving names, negations, conditions, exceptions (max 15 words where possible). check: observable evidence in the task result or project state that would prove the behavior occurred; for restrictions use before/after state or approval logs. Never check the instruction text itself. Keep check under 12 words where possible. question: empty unless blocked by a missing decision. Do not invent restrictions or claim completed work. Be concise.";
+  const results = [];
+  async function analyzeBatch(batch, allowSplit = true) {
+    let failure;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      combined.throwIfAborted();
+      let raw;
+      try {
+        raw = await model.chat([
+          { role: "system", content: system },
+          { role: "user", content: JSON.stringify({ request: draft.originalRequest, instructions: batch, ...(failure ? { correction: failure } : {}) }) }
+        ], { signal: combined, format: clauseSchema, think: false, timeoutMs: 60000, numPredict: 80 * batch.length + 32 });
+      } catch (error) {
+        combined.throwIfAborted();
+        // Only a real request timeout merits a smaller follow-up. Network or
+        // authorization errors are not retried or bypassed.
+        if (error.name !== "TimeoutError") throw error;
+        if (allowSplit && batch.length > 1) {
+          const middle = Math.ceil(batch.length / 2);
+          await analyzeBatch(batch.slice(0, middle), false);
+          await analyzeBatch(batch.slice(middle), false);
+          return;
+        }
+        failure = "Response timed out; use shorter meaning and check.";
+        continue;
+      }
+      combined.throwIfAborted();
+      try {
+        const parsed = extractJson(raw);
+        if (!Array.isArray(parsed?.items) || parsed.items.length !== batch.length ||
+            new Set(parsed.items.map(item => item?.id)).size !== batch.length ||
+            !parsed.items.every(item => batch.some(entry => entry.id === item?.id))) {
+          throw new Error("Return exactly the listed ids, once each.");
+        }
+        // Reuse the strict validator with temporary local ids; preserve global
+        // identifiers for the final whole-request validation.
+        checkedClauseAnalysis(draft, batch.map(entry => entry.text), JSON.stringify({
+          items: parsed.items.map(item => ({ ...item, id: batch.findIndex(entry => entry.id === item.id) + 1 }))
+        }));
+        results.push(...parsed.items);
+        return;
+      } catch (error) { failure = error.message; }
+    }
+    throw new Error("Complex instruction analysis rejected: " + failure);
   }
-  throw new Error("Complex instruction analysis rejected: " + failure);
+  for (let i = 0; i < numbered.length; i += BATCH_SIZE) {
+    await analyzeBatch(numbered.slice(i, i + BATCH_SIZE));
+  }
+  combined.throwIfAborted();
+  return checkedClauseAnalysis(draft, clauses, JSON.stringify({ items: results }));
 }
 module.exports = { requestClauses, checkedClauseAnalysis, analyzeComplexObjective };

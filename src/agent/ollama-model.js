@@ -26,13 +26,13 @@ class OllamaModel {
     this.timeoutMs = timeoutMs;
   }
 
-  async chat(messages, { signal, format = "json", think } = {}) {
-    const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
+  async chat(messages, { signal, format = "json", think, numPredict, timeoutMs = this.timeoutMs } = {}) {
+    const timeoutSignal = AbortSignal.timeout(Math.min(timeoutMs, this.timeoutMs));
     const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     const response = await fetch(this.baseUrl + "/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model: this.model, stream: false, format, ...(think === undefined ? {} : { think }), messages, options: { temperature: 0.1 } }),
+      body: JSON.stringify({ model: this.model, stream: false, format, ...(think === undefined ? {} : { think }), messages, options: { temperature: 0.1, ...(numPredict === undefined ? {} : { num_predict: numPredict }) } }),
       signal: requestSignal
     });
     if (!response.ok) throw new Error("Ollama request failed: " + response.status);
