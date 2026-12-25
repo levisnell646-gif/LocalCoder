@@ -1,0 +1,102 @@
+{
+  "model": "qwen3:4b",
+  "mode": "guided fixture benchmark; not full autonomous runtime",
+  "results": [
+    {
+      "name": "1. basic reasoning",
+      "status": "passed",
+      "elapsedMs": 10350,
+      "response": {
+        "value": {
+          "answer": 42
+        },
+        "tokens": 13,
+        "raw": "{\n  \"answer\": 42\n  }"
+      }
+    },
+    {
+      "name": "2. select and use read tool",
+      "status": "passed",
+      "elapsedMs": 3372,
+      "response": {
+        "value": {
+          "tool": "read_file",
+          "path": "src/math.js"
+        },
+        "tokens": 20,
+        "raw": "{\n  \"tool\": \"read_file\",\n  \"path\": \"src/math.js\"\n}"
+      },
+      "observed": "function multiply(a, b) { return a + b; }\nmodule.exports = { multiply };\n"
+    },
+    {
+      "name": "3. stage new function",
+      "status": "failed",
+      "elapsedMs": 6303,
+      "response": {
+        "value": {
+          "path": "src/add.js",
+          "content": "function add(a, b) {\n  return a + b;\n}\nmodule.exports = add;"
+        },
+        "tokens": 39,
+        "raw": "{\n  \"path\": \"src/add.js\",\n  \"content\": \"function add(a, b) {\\n  return a + b;\\n}\\nmodule.exports = add;\"\n}"
+      },
+      "error": "The input did not match the regular expression /module\\.exports\\s*=\\s*\\{\\s*add\\s*\\}/. Input:\n\n'function add(a, b) {\\n  return a + b;\\n}\\nmodule.exports = add;'\n"
+    },
+    {
+      "name": "4. repair and validate existing bug",
+      "status": "failed",
+      "elapsedMs": 5433,
+      "baselineExitCode": 1,
+      "response": {
+        "value": {
+          "find": "return a + b;",
+          "replace": "return a * b;"
+        },
+        "tokens": 23,
+        "raw": "{\n  \"find\": \"return a + b;\",\n  \"replace\": \"return a * b;\"\n}"
+      },
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'return a + b;'\n- 'a + b'\n"
+    },
+    {
+      "name": "5. specialized assistant definition",
+      "status": "passed",
+      "elapsedMs": 12284,
+      "response": {
+        "value": {
+          "name": "code-reviewer",
+          "instruction": "Inspect code for bugs and explain issues without writing files or running commands. Focus on code analysis and provide clear explanations of potential bugs.",
+          "tools": [
+            "read_file",
+            "list_files"
+          ],
+          "allowWrites": false,
+          "allowCommands": false
+        },
+        "tokens": 74,
+        "raw": "{\n  \"name\": \"code-reviewer\",\n  \"instruction\": \"Inspect code for bugs and explain issues without writing files or running commands. Focus on code analysis and provide clear explanations of potential bugs.\",\n  \"tools\": [\n    \"read_file\",\n    \"list_files\"\n  ],\n  \"allowWrites\": false,\n  \"allowCommands\": false\n}"
+      },
+      "stagedOnly": true
+    },
+    {
+      "name": "6. isolated self-improvement proposal",
+      "status": "passed",
+      "elapsedMs": 4000,
+      "response": {
+        "value": {
+          "maxRetries": 2,
+          "approvalRequired": true
+        },
+        "tokens": 19,
+        "raw": "{\n  \"maxRetries\": 2,\n  \"approvalRequired\": true\n}"
+      },
+      "stagedOnly": true,
+      "approvalStillRequired": true
+    },
+    {
+      "name": "7. real objective adapter",
+      "status": "failed",
+      "elapsedMs": 60031,
+      "error": "The operation was aborted due to timeout"
+    }
+  ]
+}

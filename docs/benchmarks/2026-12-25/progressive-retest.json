@@ -1,0 +1,54 @@
+{
+  "model": "qwen3:4b",
+  "mode": "guided fixture benchmark; not full autonomous runtime",
+  "results": [
+    {
+      "name": "3. stage new function",
+      "status": "failed",
+      "elapsedMs": 26337,
+      "response": {
+        "value": {
+          "path": "src/add.js",
+          "content": "module.exports = { add };\nfunction add(a, b) { return a + b; }"
+        },
+        "tokens": 39,
+        "raw": "{\n  \"path\": \"src/add.js\",\n  \"content\": \"module.exports = { add };\\nfunction add(a, b) { return a + b; }\"\n}"
+      },
+      "error": "The input did not match the regular expression /^\\s*function\\s+add\\s*\\(a,\\s*b\\)\\s*\\{\\s*return\\s+a\\s*\\+\\s*b\\s*;?\\s*\\}\\s*module\\.exports\\s*=\\s*\\{\\s*add\\s*\\}\\s*;?\\s*$/. Input:\n\n'module.exports = { add };\\nfunction add(a, b) { return a + b; }'\n"
+    },
+    {
+      "name": "4. repair and validate existing bug",
+      "status": "passed",
+      "elapsedMs": 5573,
+      "baselineExitCode": 1,
+      "response": {
+        "value": {
+          "find": "return a + b;",
+          "replace": "return a * b;"
+        },
+        "tokens": 23,
+        "raw": "{\n  \"find\": \"return a + b;\",\n  \"replace\": \"return a * b;\"\n}"
+      },
+      "validation": {
+        "passed": true,
+        "exitCode": 0,
+        "workspaceCopy": true,
+        "output": "npm warn Unknown env config \"http-proxy\". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.\n\n> test\n> node --test test/math.test.js\n\n✔ product (0.723683ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 122.629976\n"
+      }
+    },
+    {
+      "name": "8. run a created review-only specialist",
+      "status": "failed",
+      "elapsedMs": 5051,
+      "tool": {
+        "value": {
+          "tool": "list_files",
+          "path": "src/math.js"
+        },
+        "tokens": 23,
+        "raw": "{\n  \"tool\": \"list_files\",\n  \"path\": \"src/math.js\"\n}"
+      },
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'list_files'\n- 'read_file'\n"
+    }
+  ]
+}

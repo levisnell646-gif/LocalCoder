@@ -1,0 +1,85 @@
+{
+  "model": "qwen3:4b",
+  "mode": "guided fixture benchmark; not full autonomous runtime",
+  "results": [
+    {
+      "name": "3. stage new function",
+      "status": "passed",
+      "elapsedMs": 14839,
+      "response": {
+        "value": {
+          "path": "src/add.js",
+          "content": "module.exports = { add };\nfunction add(a, b) { return a + b; }"
+        },
+        "tokens": 39,
+        "raw": "{\n  \"path\": \"src/add.js\",\n  \"content\": \"module.exports = { add };\\nfunction add(a, b) { return a + b; }\"\n}"
+      },
+      "independentCases": 3,
+      "stagedOnly": true
+    },
+    {
+      "name": "7. real objective adapter",
+      "status": "failed",
+      "elapsedMs": 52021,
+      "objective": {
+        "id": "81496333-9360-472f-b167-39ff2402a4b7",
+        "originalRequest": "Fix multiply in src/math.js to return the product. Keep the export unchanged.",
+        "canonicalObjective": "Fix multiply in src/math.js to return the product. Keep the export unchanged.",
+        "requirements": [
+          "Fix the multiply function in src/math.js to correctly return the product of its inputs",
+          "Ensure the export statement for multiply remains unchanged"
+        ],
+        "constraints": [
+          "Do not modify any other files",
+          "Do not change the function signature of multiply",
+          "Do not alter the existing export statement"
+        ],
+        "exclusions": [
+          "Do not add new test cases",
+          "Do not modify the implementation of other math functions",
+          "Do not change the file structure or path"
+        ],
+        "acceptanceCriteria": [
+          {
+            "id": "AC-1",
+            "description": "The multiply function in src/math.js returns the correct product of its two arguments",
+            "verification": "The function multiply(a, b) should return a * b for all integer inputs a and b.",
+            "status": "pending",
+            "evidence": []
+          }
+        ],
+        "ambiguities": [
+          "What constitutes a 'product' in the context of the multiply function?"
+        ],
+        "status": "needs_clarification",
+        "createdAt": "2026-12-25T22:21:33.343Z",
+        "updatedAt": "2026-12-25T22:22:25.363Z"
+      },
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'needs_clarification'\n- 'ready'\n"
+    },
+    {
+      "name": "8. run a created review-only specialist",
+      "status": "failed",
+      "elapsedMs": 12708,
+      "toolAttempts": [
+        {
+          "value": {
+            "tool": "read_file",
+            "path": "src/math.js"
+          },
+          "tokens": 16,
+          "raw": "{\"tool\": \"read_file\", \"path\": \"src/math.js\"}"
+        }
+      ],
+      "response": {
+        "value": {
+          "observed": "/",
+          "replacement": "*"
+        },
+        "tokens": 16,
+        "raw": "{\n  \"observed\": \"/\",\n  \"replacement\": \"*\"\n}"
+      },
+      "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   observed: '/',\n-   observed: '+',\n    replacement: '*'\n  }\n"
+    }
+  ]
+}

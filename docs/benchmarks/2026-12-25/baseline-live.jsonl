@@ -1,0 +1,2 @@
+{"case":"simple baseline","elapsedMs":14853,"raw":"{\"answer\": 5}"}
+{"case":"objective baseline","elapsedMs":55005,"error":"The operation was aborted due to timeout"}

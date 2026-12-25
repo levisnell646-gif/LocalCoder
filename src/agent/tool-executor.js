@@ -330,7 +330,7 @@ class ToolExecutor {
       const searchUrl = new URL("https://html.duckduckgo.com/html/");
       searchUrl.searchParams.set("q", args.query.trim());
       await this.requestNetworkApproval(searchUrl.href);
-      result = await this.publicWebSearcher(args.query, {
+      result = await this.publicWebSearcher(args.query.trim(), {
         signal: this.signal,
         authorizeRedirect: url => this.requestNetworkApproval(url)
       });

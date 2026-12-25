@@ -182,7 +182,8 @@ function parseDuckDuckGoResults(html, limit = 8) {
       const redirected = candidate.searchParams.get("uddg");
       url = validatePublicUrl(redirected || candidate.href).href;
     } catch { continue; }
-    if (url.hostname === "html.duckduckgo.com" || url.hostname.endsWith(".duckduckgo.com")) continue;
+    const hostname = new URL(url).hostname;
+    if (hostname === "duckduckgo.com" || hostname.endsWith(".duckduckgo.com")) continue;
     const title = stripHtml(anchor.replace(/^<a\b[^>]*>/i, "").replace(/<\/a>$/i, ""));
     if (!title) continue;
     const position = source.indexOf(anchor);

@@ -1,6 +1,20 @@
 const { extractJson } = require("./agent-engine");
 const { establishObjective } = require("./objective-engine");
 
+const textArray = { type: "array", items: { type: "string" } };
+const objectiveSchema = {
+  type: "object",
+  properties: {
+    canonicalObjective: { type: "string" },
+    requirements: textArray, constraints: textArray, exclusions: textArray, ambiguities: textArray,
+    acceptanceCriteria: { type: "array", items: {
+      type: "object", properties: { id: { type: "string" }, description: { type: "string" }, verification: { type: "string" } },
+      required: ["id", "description", "verification"], additionalProperties: false
+    } }
+  },
+  required: ["canonicalObjective", "requirements", "constraints", "exclusions", "ambiguities", "acceptanceCriteria"],
+  additionalProperties: false
+};
 class OllamaModel {
   constructor({ baseUrl = "http://127.0.0.1:11434", model, timeoutMs = 180000 } = {}) {
     if (!model || typeof model !== "string") throw new Error("An Ollama model name is required.");
@@ -11,13 +25,13 @@ class OllamaModel {
     this.timeoutMs = timeoutMs;
   }
 
-  async chat(messages, { signal } = {}) {
+  async chat(messages, { signal, format = "json", think } = {}) {
     const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
     const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     const response = await fetch(this.baseUrl + "/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model: this.model, stream: false, format: "json", messages, options: { temperature: 0.1 } }),
+      body: JSON.stringify({ model: this.model, stream: false, format, ...(think === undefined ? {} : { think }), messages, options: { temperature: 0.1 } }),
       signal: requestSignal
     });
     if (!response.ok) throw new Error("Ollama request failed: " + response.status);
@@ -31,13 +45,13 @@ class OllamaModel {
     const raw = await this.chat([
       {
         role: "system",
-        content: "Analyze the user's request and preserve its exact intended scope. Return only one JSON object with these required keys: canonicalObjective (non-empty string), requirements (string[]), constraints (string[]), exclusions (string[]), ambiguities (string[]), and acceptanceCriteria (array of {id, description, verification}). Each criterion must be concrete, observable, and have a practical verification method. The canonicalObjective key is mandatory and must not be omitted. If you are unsure how to restate the objective, copy the exact original request into canonicalObjective. Do not rename required keys, use null values, add markdown fences, or claim to have inspected files; this step only analyzes the request. If a critical ambiguity prevents implementation, list it in ambiguities."
+        content: "Return one JSON object matching the provided schema. Preserve the exact intended scope; copy the original request into canonicalObjective. Requirements: requested actions. Constraints and exclusions: ONLY restrictions explicitly written by the user; never invent restrictions on tests or other files. If none, use []. For simple tasks use one concise observable acceptance criterion (id AC-1, description, verification); for larger tasks cover all requested outcomes. Ambiguities: [] if the request is actionable. Standard programming and arithmetic terms (e.g. product means multiplication) are not ambiguities. Only list a missing decision that genuinely prevents progress. Do not claim file inspection."
       },
       {
         role: "user",
         content: "Exact original request (preserve its meaning):\n" + draft.originalRequest
       }
-    ], { signal });
+    ], { signal, format: objectiveSchema, think: false });
 
     const parsed = extractJson(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {

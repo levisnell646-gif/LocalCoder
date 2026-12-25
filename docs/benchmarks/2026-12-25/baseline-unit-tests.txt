@@ -1,0 +1,146 @@
+✔ src/agent/test-selection.js (199.058403ms)
+✔ benchmark fixture fails before a code fix and passes after the multiply fix (556.974734ms)
+✔ benchmark accepts the actual fixed-command pass result shape and rejects incomplete evidence (0.43053ms)
+✔ accepts normal relative workspace paths (2.156413ms)
+✔ rejects traversal, absolute, hidden, and malformed paths (0.605986ms)
+✔ extracts JSON from a fenced response (1.597805ms)
+✔ validates complete proposed file contents and rejects duplicates (0.723019ms)
+✔ builds a prompt that includes task and workspace context (0.504491ms)
+✔ agent applies an approved proposal only if the original file is unchanged (36.843058ms)
+✔ agent refuses to apply a proposal when a file changed after review (3.708085ms)
+✔ workspace context selects task-relevant files beyond the first alphabetical entries (40.932778ms)
+✔ workspace context ignores dependency and hidden directories (6.879066ms)
+✔ objective draft preserves exact original request (4.571176ms)
+✔ objective establishment requires unique criteria and verification methods (0.95973ms)
+✔ planner validates dependencies and rejects cycles (0.678211ms)
+✔ task state records actions and refuses invalid transitions (0.769594ms)
+✔ model protocol rejects unknown tools and malformed final responses (0.779345ms)
+✔ orchestrator completes a tool loop and returns an approval-gated proposal (32.758734ms)
+✔ orchestrator continues after a premature final response with unverified criteria (1.687564ms)
+✔ coding requests require a staged proposal before completion (0.254515ms)
+✔ orchestrator never reports a coding task complete without a proposal (1.504019ms)
+✔ read-only requests do not require a code proposal (0.24671ms)
+✔ acceptance verifier never marks missing evidence as passed (0.156295ms)
+✔ tool executor prevents workspace traversal and requires test approval (6.394932ms)
+✔ task store saves and reloads task snapshots (5.53007ms)
+✔ project index extracts supported symbols and imports (1.717122ms)
+✔ project index recognizes common test file layouts (0.633877ms)
+✔ acceptance evidence must quote an observed tool result (0.412673ms)
+✔ targeted edit proposals require exact matches and never write files (9.662451ms)
+✔ proposal validation runs only in a disposable copy (363.545426ms)
+✔ successful repair validation supersedes an earlier failed attempt (0.304597ms)
+✔ orchestrator emits durable task snapshots during execution (2.209583ms)
+✔ task snapshots preserve conversation and can resume interrupted work (0.56032ms)
+✔ orchestrator cancellation aborts an in-flight model request cleanly (1.420538ms)
+✔ a user-cancelled task can be explicitly restored for later resumption (0.389491ms)
+✔ runtime lists resumable tasks only for their original workspace (4.869406ms)
+✔ find_references returns bounded textual matches with source locations (11.776213ms)
+✔ runtime resumes a saved task conversation and keeps its workspace binding (8.8394ms)
+✔ dependency graph resolves local imports and identifies reverse dependents (0.570024ms)
+✔ relevant test selection prefers resolved imports and falls back to full discovery (0.665594ms)
+✔ relevant test selection follows transitive local imports (0.288971ms)
+✔ task restore rejects malformed or oversized conversation snapshots (0.59632ms)
+✔ task store rejects snapshots larger than its storage bound (20.12009ms)
+✔ process-tree termination handles missing child processes without throwing (0.369124ms)
+✔ runtime can cancel while the objective is still being analyzed (3.46523ms)
+✔ runtime refuses to resume a task from a different workspace (2.214499ms)
+✔ runtime clears its cancellation handle after a completed run (2.277222ms)
+✔ runtime clears its cancellation handle when objective analysis fails (0.571158ms)
+✔ orchestrator recovers when the model invents an acceptance criterion ID (2.072343ms)
+✔ proposal staging rejects malformed CommonJS JavaScript without executing it (2.122031ms)
+✔ new file proposals can target nested directories that do not exist yet (4.257561ms)
+✔ dependency installation uses a fixed npm install command in the selected directory (9.639166ms)
+✔ dependency installation rejects missing workspace paths before spawning (1.142405ms)
+✔ dependency installer reports truncation only when output is discarded (16.182814ms)
+✔ folder permissions persist, list and revoke explicit grants (31.523963ms)
+✔ folder permissions reject overlapping roots including the selected workspace (6.096677ms)
+✔ external paths require an explicit grant alias and remain inside the granted root (7.790034ms)
+✔ agent can list, read and search explicitly authorized folders by alias (19.751644ms)
+✔ permission provider is consulted again for each external read after revocation (9.410981ms)
+✔ external-folder proposals require approval and are blocked after revocation (33.309339ms)
+✔ agent can discover authorized-folder aliases and cannot propose replacing the folder root (6.372417ms)
+✔ folder permission store blocks private app data and filters previously saved grants (4.394463ms)
+✔ protected app-data paths are canonicalized even before the protected directory exists (2.782912ms)
+✔ a workspace cannot overlap a folder that was authorized before workspace selection (0.849219ms)
+✔ Ollama objective analysis preserves the exact request when a small model omits canonicalObjective (5.363216ms)
+✔ Ollama objective analysis keeps a valid canonical objective supplied by the model (0.979883ms)
+✔ Ollama objective analysis still rejects missing acceptance criteria (1.434915ms)
+✔ project scripts must be declared in the selected package.json and use safe names (20.435979ms)
+✔ approved project scripts run with argument-based npm invocation and report evidence (335.796074ms)
+✔ declining native command approval prevents the npm process from starting (2.207179ms)
+✔ project scripts are rechecked after approval to detect package.json changes (2.377438ms)
+✔ script execution stays disabled unless the agent command permission is enabled (1.962718ms)
+✔ project-script approval becomes invalid if a pre or post lifecycle hook changes (2.539152ms)
+✔ public HTTPS URL validation rejects non-HTTPS, local hosts, credentials and custom ports (2.49466ms)
+✔ public IPv4 checker rejects private, loopback, link-local, documentation, platform and multicast ranges (0.402889ms)
+✔ public webpage reader pins a vetted public address and returns bounded text (0.527214ms)
+✔ public webpage reader blocks private DNS results before connecting (0.383931ms)
+✔ public webpage reader requires separate approval for redirects and revalidates destinations (0.499876ms)
+✔ public webpage reader rejects binary response types and oversized content (0.424892ms)
+✔ agent web tool requires opt-in and requests approval again for each redirect (10.359076ms)
+✔ agent web tool rejects an invalid URL before showing an approval prompt (0.867244ms)
+✖ DuckDuckGo parser extracts bounded public result links and snippets (1.275433ms)
+✖ web search tool is opt-in, validates query length and requires provider approval (5.268392ms)
+✔ recovery snapshots store original bytes and describe files that did not exist (23.663532ms)
+✔ approved proposal application creates recovery snapshot before changing workspace files (32.653879ms)
+✔ proposal application stops before writes when recovery snapshot creation fails (26.71082ms)
+✔ a failed multi-file apply rolls back files already written (32.830477ms)
+✔ recovery restore restores originals and removes files created by the proposal (22.766935ms)
+✔ recovery restore refuses all changes if any target was edited after the snapshot (7.667893ms)
+✔ recovery restore is bound to the original workspace (3.785368ms)
+✔ recovery snapshot lists are scoped to the selected workspace and mark legacy snapshots unavailable (9.03045ms)
+✔ recovery restore requires the original external-folder grant to remain authorized (11.391479ms)
+✔ recovery restore refuses a tampered backup before changing target files (19.461496ms)
+✔ project metadata declares local desktop entry point and test command (2.179048ms)
+✔ Electron entry files exist (9.526541ms)
+✔ dependency installation permission workflow is wired through the desktop boundary (3.983595ms)
+✔ additional folder permissions are wired through native dialogs and the preload boundary (20.248052ms)
+✔ approved writes create recovery snapshots and protect LocalCoder private app data (3.064206ms)
+✔ workspace selection rejects overlap with a folder grant created before selection (0.876762ms)
+✔ project-script execution is registered and requires native command confirmation (2.881765ms)
+✔ recovery browser and restore are connected through the native confirmation boundary (6.353628ms)
+✔ public web research is opt-in and protected by per-URL native approval (2.975619ms)
+✔ workspace test selection finds tests importing a changed module (46.287649ms)
+✔ test selection falls back to all discovered tests when no relationship is found (7.586311ms)
+✔ workspace index excludes hidden folders, dependency trees and symlinked directories (4.711095ms)
+ℹ tests 105
+ℹ suites 0
+ℹ pass 103
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 812.541954
+
+✖ failing tests:
+
+test at tests/public-web-reader.test.js:131:1
+✖ DuckDuckGo parser extracts bounded public result links and snippets (1.275433ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'endsWith')
+      at parseDuckDuckGoResults (<benchmark-workspace>/src/agent/public-web-reader.js:185:64)
+      at TestContext.<anonymous> (<benchmark-workspace>/tests/public-web-reader.test.js:134:19)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+
+test at tests/public-web-reader.test.js:142:1
+✖ web search tool is opt-in, validates query length and requires provider approval (5.268392ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '  node.js fetch API  '
+  - 'node.js fetch API'
+  
+      at TestContext.<anonymous> (<benchmark-workspace>/tests/public-web-reader.test.js:160:12)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '  node.js fetch API  ',
+    expected: 'node.js fetch API',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

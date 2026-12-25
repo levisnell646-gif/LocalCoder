@@ -1,0 +1,11 @@
+{
+  "model": "qwen3:4b",
+  "status": "failed",
+  "error": "The operation was aborted due to timeout",
+  "events": [
+    {
+      "type": "objective_analysis"
+    }
+  ],
+  "elapsedMs": 45015
+}
