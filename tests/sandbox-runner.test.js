@@ -6,7 +6,7 @@ const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const {
-  SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, normalizeInputSequence,
+  SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence,
   createSanitizedSnapshot, buildDockerRunArgs
 } = require("../src/agent/sandbox-runner");
 const { ToolExecutor } = require("../src/agent/tool-executor");
@@ -63,6 +63,12 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
   return { spawnImpl, calls, readInput: () => receivedInput };
 }
 
+async function removeReadonlyTree(directory) {
+  const entries = await fs.readdir(directory, { withFileTypes: true }).catch(error => error.code === "ENOENT" ? [] : Promise.reject(error));
+  for (const entry of entries) if (entry.isDirectory()) await removeReadonlyTree(path.join(directory, entry.name));
+  await fs.chmod(directory, 0o700).catch(() => {});
+}
+
 async function makeWorkspace() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-sandbox-test-"));
   await fs.mkdir(path.join(root, "src"));
@@ -102,6 +108,13 @@ test("pinned image validation accepts only full sha256 references", () => {
   for (const image of ["node:22", "node:22@sha256:abc", "https://example.com/image", "", null]) {
     assert.throws(() => validatePinnedImage(image), /pre-pulled image pinned/);
   }
+});
+
+test("staged proposal paths reject traversal, hidden configuration and secret paths", () => {
+  for (const candidate of ["../escape.js", "src/../../outside.js", ".env", "src/.config", "src/api_token.json", "C:\\temp\\evil.js", "/tmp/absolute.js"]) {
+    assert.throws(() => validateProposedPath(candidate), /relative paths|unsafe path segment/);
+  }
+  assert.deepEqual(validateProposedPath("src/new-file.js"), ["src", "new-file.js"]);
 });
 
 test("input sequences are ordered, bounded and preserve text literally", () => {
@@ -144,6 +157,7 @@ test("snapshot skips secrets, hidden data and symlinks but includes source and d
     const copied = await fs.readFile(path.join(snapshot, "src", "app.js"), "utf8");
     assert.match(copied, /process.stdout/);
     assert.equal(await fs.readFile(path.join(snapshot, "node_modules", "tiny", "index.js"), "utf8"), "module.exports = 1;\n");
+    assert.equal(await fs.readFile(path.join(snapshot, ".env.example"), "utf8"), "EXAMPLE=1\n");
     await assert.rejects(fs.access(path.join(snapshot, ".env")));
     await assert.rejects(fs.access(path.join(snapshot, "api_token.json")));
     await assert.rejects(fs.access(path.join(snapshot, ".git")));
@@ -151,7 +165,7 @@ test("snapshot skips secrets, hidden data and symlinks but includes source and d
     assert.equal((await fs.stat(snapshot)).mode & 0o222, 0);
     assert.equal((await fs.stat(path.join(snapshot, "src", "app.js"))).mode & 0o222, 0);
   } finally {
-    await fs.chmod(snapshot, 0o700).catch(() => {});
+    await removeReadonlyTree(snapshotParent).catch(() => {});
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(outside, { recursive: true, force: true });
     await fs.rm(snapshotParent, { recursive: true, force: true });
