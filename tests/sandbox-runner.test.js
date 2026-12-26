@@ -97,7 +97,18 @@ test("only local Docker sockets, pipes and loopback TCP endpoints are accepted",
   for (const endpoint of ["unix:///var/run/docker.sock", "npipe:////./pipe/docker_engine", "tcp://127.0.0.1:2375", "tcp://localhost:2375", "tcp://[::1]:2375"]) {
     assert.equal(validateLocalDockerEndpoint(endpoint), true, endpoint);
   }
-  for (const endpoint of ["ssh://remote-host", "tcp://192.0.2.10:2375", "tcp://docker.example.com:2375", "", null]) {
+  for (const endpoint of [
+    "ssh://remote-host",
+    "tcp://192.0.2.10:2375",
+    "tcp://docker.example.com:2375",
+    "npipe:////remote-host/pipe/docker_engine",
+    "npipe:////build-host/pipe/docker_engine",
+    "npipe://remote-host/pipe/docker_engine",
+    "npipe:////./pipe/other-engine",
+    "npipe:////./pipe/docker_engine/../remote",
+    "",
+    null
+  ]) {
     assert.equal(validateLocalDockerEndpoint(endpoint), false, String(endpoint));
   }
 });
