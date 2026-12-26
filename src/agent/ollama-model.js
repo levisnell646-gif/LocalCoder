@@ -6,7 +6,7 @@ async function readStreamingChatResponse(response, { signal, onChunk, maxBytes =
     throw new Error("Local model streaming response has no readable body.");
   }
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "";
   let content = "";
   let pendingChunk = "";

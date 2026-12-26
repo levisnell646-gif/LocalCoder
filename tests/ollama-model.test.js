@@ -161,13 +161,44 @@ test("streamed chat rejects truncated, malformed and output-limit responses", as
 test("stream cancellation stops before a partial decision can be returned", async () => {
   const previousFetch = global.fetch;
   const controller = new AbortController();
-  global.fetch = async () => ndjsonResponse([{ message: { content: "{\\"type\\":\\"final\\"" } }, { done: true }], 5);
+  const prefix = JSON.stringify({ type: "final", summary: "partial" }).slice(0, 9);
+  global.fetch = async () => ndjsonResponse([{ message: { content: prefix } }, { done: true }], 5);
   try {
     const model = new OllamaModel({ model: "qwen3:4b" });
     await assert.rejects(model.chat([{ role: "user", content: "test" }], {
       stream: true, signal: controller.signal,
       onChunk: () => controller.abort(new Error("cancelled in stream callback"))
     }), /cancelled in stream callback/);
+  } finally { global.fetch = previousFetch; }
+});
+
+test("respond uses streamed structured output and preserves the exact accumulated decision", async () => {
+  const previousFetch = global.fetch;
+  const expected = JSON.stringify({
+    type: "final", summary: "No proposal was required.",
+    acceptanceEvidence: [{ criterionId: "AC-1", status: "unverified", evidence: "No independent evidence." }]
+  });
+  const chunks = [];
+  let requestBody;
+  global.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return ndjsonResponse([
+      { message: { content: expected.slice(0, 31) } },
+      { message: { content: expected.slice(31) } },
+      { done: true, done_reason: "stop" }
+    ], 4);
+  };
+  try {
+    const model = new OllamaModel({ model: "qwen3:4b" });
+    const result = await model.respond({
+      messages: [{ role: "user", content: "Finish the task." }],
+      tools: [],
+      onChunk: chunk => chunks.push(chunk)
+    });
+    assert.equal(result, expected);
+    assert.equal(chunks.join(""), expected);
+    assert.equal(requestBody.stream, true);
+    assert.equal(requestBody.format, "json");
   } finally { global.fetch = previousFetch; }
 });
 
