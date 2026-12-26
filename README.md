@@ -86,7 +86,7 @@ The earlier one-shot proposal workflow remains available. The multi-step runtime
 
 ## Task continuity and controls
 
-The multi-step agent reports live progress, supports cancellation of an in-flight Ollama request or approved test process, and saves task checkpoints. After reopening a workspace, LocalCoder can offer the most recent resumable task belonging to that exact workspace. A task awaiting file approval is intentionally not resumed after an app restart because its temporary approval token is not persisted; regenerate or review a fresh proposal instead.
+The multi-step agent reports live progress, supports cancellation of an in-flight Ollama request or approved test process, and saves task checkpoints. After reopening a workspace, LocalCoder can offer the most recent resumable task belonging to that exact workspace. A task awaiting file approval is intentionally not resumed after an app restart because its temporary approval token is not persisted; regenerate or review a fresh proposal instead. Resumable task checkpoints are also pinned to their original local provider endpoint and model; LocalCoder refuses to resume a checkpoint when that identity is missing or has changed.
 
 ## Important limitations
 

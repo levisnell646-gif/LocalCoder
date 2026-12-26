@@ -89,7 +89,7 @@ class AgentRuntime {
     });
     if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (this.taskStore && result.task) {
-      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root) }); }
+      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root), ...(this.providerIdentity ? { providerIdentity: this.providerIdentity } : {}) }); }
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
@@ -132,7 +132,7 @@ class AgentRuntime {
     });
     if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (result.task) {
-      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root) }); }
+      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root), ...(this.providerIdentity ? { providerIdentity: this.providerIdentity } : {}) }); }
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
