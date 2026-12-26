@@ -43,11 +43,11 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
       runningContainer = child;
       const cidIndex = args.indexOf("--cidfile");
       const cidPath = args[cidIndex + 1];
-      fs.writeFile(cidPath, "b".repeat(64)).catch(() => {});
+      const cidReady = fs.writeFile(cidPath, "b".repeat(64));
       child.stdin.on("data", chunk => { receivedInput += chunk.toString(); });
       child.stdin.on("end", () => {
         if (!hang) {
-          setImmediate(() => child.finish(exitCode, null, "app stdout\n", "app stderr\n"));
+          cidReady.then(() => setImmediate(() => child.finish(exitCode, null, "app stdout\n", "app stderr\n")));
         }
       });
     } else if (args[0] === "stop" || args[0] === "rm") {
