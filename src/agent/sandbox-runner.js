@@ -31,7 +31,11 @@ const PROGRAM_NAME = /^(?:[A-Za-z0-9_./+-]{1,256})$/;
 function validateLocalDockerEndpoint(endpoint) {
   if (typeof endpoint !== "string" || !endpoint.trim()) return false;
   const value = endpoint.trim().toLowerCase();
-  if (value.startsWith("unix://") || value.startsWith("npipe://")) return true;
+  if (value.startsWith("unix://")) return true;
+  // Docker Desktop's documented local Windows engine pipe is rooted at
+  // \\\\.\\pipe\\docker_engine. Do not treat arbitrary npipe hosts as local:
+  // npipe can address a remote Windows named pipe as well.
+  if (/^npipe:\/{4}\.\/pipe\/docker_engine$/i.test(value)) return true;
   try {
     const url = new URL(value);
     return url.protocol === "tcp:" && ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname);
