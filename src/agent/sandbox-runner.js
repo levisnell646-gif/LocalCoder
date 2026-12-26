@@ -27,6 +27,16 @@ const SECRET_EXTENSION = /\.(?:pem|key|p12|pfx|p7b|p7c|der|keystore|jks)$/i;
 const PINNED_IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:+-]*@sha256:[a-f0-9]{64}$/i;
 const PROGRAM_NAME = /^(?:[A-Za-z0-9_./+-]{1,256})$/;
 
+function validateLocalDockerEndpoint(endpoint) {
+  if (typeof endpoint !== "string" || !endpoint.trim()) return false;
+  const value = endpoint.trim().toLowerCase();
+  if (value.startsWith("unix://") || value.startsWith("npipe://")) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === "tcp:" && ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname);
+  } catch { return false; }
+}
+
 function validatePinnedImage(image) {
   if (typeof image !== "string" || !PINNED_IMAGE.test(image)) {
     throw new Error("Set LOCALCODER_SANDBOX_IMAGE to a pre-pulled image pinned by its full sha256 digest (repository@sha256:<64 hex characters>).");
@@ -90,7 +100,7 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS) {
     for (const entry of entries) {
       const name = entry.name;
       if (!name || name === "." || name === "..") continue;
-      if (name.startsWith(".")) { summary.skippedSensitive += 1; continue; }
+      if (name.startsWith(".") && name.toLowerCase() !== ".env.example") { summary.skippedSensitive += 1; continue; }
       if (EXCLUDED_DIRECTORIES.has(name.toLowerCase())) { summary.skippedSensitive += 1; continue; }
       const source = path.join(currentReal, name);
       const target = path.join(current.target, name);
@@ -203,13 +213,18 @@ function buildDockerRunArgs({ image, snapshot, containerName, cidfile, program, 
 }
 
 class SandboxRunner {
-  constructor({ image = process.env.LOCALCODER_SANDBOX_IMAGE, spawnImpl = spawn, limits = LIMITS } = {}) {
+  constructor({ image = process.env.LOCALCODER_SANDBOX_IMAGE, spawnImpl = spawn, limits = LIMITS, dockerHost = process.env.DOCKER_HOST } = {}) {
     this.image = image;
     this.spawnImpl = spawnImpl;
+    this.dockerHost = dockerHost;
     this.limits = { ...LIMITS, ...limits };
   }
 
   async inspectDocker(signal) {
+    const endpoint = this.dockerHost || await runCheckedDocker(this.spawnImpl, ["context", "inspect", "--format", "{{(index .Endpoints \\"docker\\").Host}}"], { timeoutMs: 10000, signal });
+    if (!validateLocalDockerEndpoint(endpoint)) {
+      throw new Error("LocalCoder application isolation requires a local Docker endpoint (Unix socket, Windows named pipe, or loopback TCP). Remote Docker contexts are not supported.");
+    }
     const osType = await runCheckedDocker(this.spawnImpl, ["info", "--format", "{{.OSType}}"], { timeoutMs: 10000, signal });
     if (osType.toLowerCase() !== "linux") throw new Error("LocalCoder application isolation requires a Linux-container Docker engine. No host-execution fallback is available.");
   }
@@ -361,4 +376,4 @@ class SandboxRunner {
   }
 }
 
-module.exports = { SandboxRunner, LIMITS, validatePinnedImage, normalizeInputSequence, createSanitizedSnapshot, buildDockerRunArgs, captureProcess };
+module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, normalizeInputSequence, createSanitizedSnapshot, buildDockerRunArgs, captureProcess };
