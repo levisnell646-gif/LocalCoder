@@ -216,6 +216,19 @@ test("runner refuses non-Linux Docker engines before image inspection or executi
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("DOCKER_CONTEXT takes precedence over a local-looking DOCKER_HOST and remote context is rejected", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ dockerHost: "ssh://remote-host" });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, dockerHost: "unix:///var/run/docker.sock", dockerContext: "remote-prod" });
+    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /active Docker endpoint to be local/);
+    assert.ok(docker.calls.some(item => item.args[0] === "context" && item.args[2] === "remote-prod"));
+    assert.equal(docker.calls.some(item => item.args[0] === "info"), false);
+    assert.equal(docker.calls.some(item => item.args[0] === "image"), false);
+    assert.equal(docker.calls.some(item => item.args[0] === "run"), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("runner refuses an image digest not present locally and never pulls it", async () => {
   const root = await makeWorkspace();
   const docker = fakeDocker({ digests: [] });
