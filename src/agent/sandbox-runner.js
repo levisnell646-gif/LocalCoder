@@ -8,6 +8,7 @@ const crypto = require("node:crypto");
 const LIMITS = Object.freeze({
   maxSnapshotBytes: 256 * 1024 * 1024,
   maxFiles: 30000,
+  maxDirectories: 5000,
   maxFileBytes: 24 * 1024 * 1024,
   maxOutputBytes: 128 * 1024,
   maxInputBytes: 16 * 1024,
@@ -160,7 +161,7 @@ async function makeDirectoriesWritable(directory) {
 async function createSanitizedSnapshot(root, destination, limits = LIMITS, proposedFiles = []) {
   const realRoot = await fs.realpath(root);
   if (!(await fs.stat(realRoot)).isDirectory()) throw new Error("The selected application workspace must be a directory.");
-  const summary = { files: 0, bytes: 0, skippedSymlinks: 0, skippedSensitive: 0, skippedSpecial: 0 };
+  const summary = { files: 0, directories: 0, bytes: 0, skippedSymlinks: 0, skippedSensitive: 0, skippedSpecial: 0 };
   const pending = [{ source: realRoot, target: destination }];
   await fs.mkdir(destination, { recursive: true, mode: 0o700 });
 
@@ -179,6 +180,8 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
       const metadata = await fs.lstat(source);
       if (metadata.isSymbolicLink()) { summary.skippedSymlinks += 1; continue; }
       if (metadata.isDirectory()) {
+        summary.directories += 1;
+        if (summary.directories > limits.maxDirectories) throw new Error("Application snapshot exceeds the " + limits.maxDirectories + " directory limit.");
         await fs.mkdir(target, { recursive: true, mode: 0o700 });
         pending.push({ source, target });
         continue;
