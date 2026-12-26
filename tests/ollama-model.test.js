@@ -107,9 +107,12 @@ test("model listing uses the local tags endpoint and rejects redirects", async (
 
 test("streamed chat accumulates exact NDJSON content across split UTF-8 chunks and only completes at done", async () => {
   const previousFetch = global.fetch;
+  const expected = JSON.stringify({
+    type: "tool_call", tool: "read_file", arguments: { path: "src/café-🧪.js" }
+  });
   const records = [
-    { message: { content: "{\\"type\\":\\"tool_call\\",\\"tool\\":\\"read_file\\",\\"arguments\\":{\\"path\\":\\"src/" } } },
-    { message: { content: "café-🧪.js\\"}}" } },
+    { message: { content: expected.slice(0, 47) } },
+    { message: { content: expected.slice(47) } },
     { done: true, done_reason: "stop" }
   ];
   const chunks = [];
@@ -123,7 +126,7 @@ test("streamed chat accumulates exact NDJSON content across split UTF-8 chunks a
     const result = await model.chat([{ role: "user", content: "Return one tool decision." }], {
       stream: true, onChunk: chunk => chunks.push(chunk)
     });
-    assert.equal(result, "{\\"type\\":\\"tool_call\\",\\"tool\\":\\"read_file\\",\\"arguments\\":{\\"path\\":\\"src/café-🧪.js\\"}}");
+    assert.equal(result, expected);
     assert.equal(chunks.join(""), result);
     assert.equal(request.url, "http://127.0.0.1:11434/api/chat");
     assert.equal(request.options.redirect, "error");
@@ -131,7 +134,6 @@ test("streamed chat accumulates exact NDJSON content across split UTF-8 chunks a
     assert.equal(request.body.format, "json");
   } finally { global.fetch = previousFetch; }
 });
-
 test("streamed chat rejects truncated, malformed and output-limit responses", async () => {
   const previousFetch = global.fetch;
   const cases = [
