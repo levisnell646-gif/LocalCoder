@@ -63,6 +63,7 @@ async function approveAgentCommand(request) {
   const scriptDetail = scriptLines.length ? "\n" + scriptLines.join("\n").slice(0, 2200) : "";
   const sandboxInput = request?.purpose === "sandbox-execution" ? (request.inputSequence || []) : [];
   const sandboxInputBytes = sandboxInput.reduce((sum,item) => sum + Buffer.byteLength(String(item?.text || ""), "utf8"), 0);
+  const sandboxAssertions = request?.purpose === "sandbox-execution" && Array.isArray(request.assertions) ? request.assertions : [];
   const sandboxDetail = request?.purpose === "sandbox-execution" ? [
     "Executable: " + String(request.program || ""),
     "Arguments: " + JSON.stringify(Array.isArray(request.args) ? request.args : []),
@@ -71,6 +72,8 @@ async function approveAgentCommand(request) {
     "Snapshot SHA-256: " + String(request.snapshot?.digest || "unavailable"),
     "Snapshot: " + String(request.snapshot?.files ?? "?") + " files, " + String(request.snapshot?.bytes ?? "?") + " bytes",
     "Staged files: " + JSON.stringify(Array.isArray(request.snapshot?.proposedFiles) ? request.snapshot.proposedFiles : []),
+    "Expected behavior checks SHA-256: " + String(request.assertionDigest || "unavailable"),
+    "Expected behavior checks: " + JSON.stringify(sandboxAssertions).slice(0, 1600),
     "Stdin: " + sandboxInput.length + " step(s), " + sandboxInputBytes + " UTF-8 bytes; SHA-256 " + String(request.inputDigest || "unavailable") + "; " + JSON.stringify(sandboxInput.map(item => ({ delayMs: item.delayMs, text: String(item.text || "").slice(0, 120) }))).slice(0, 1100),
     "Approval is bound to the exact snapshot digest and scenario."
   ].join("\n") : "";
