@@ -409,6 +409,25 @@ test("runner rejects images with declared writable volumes before executing an a
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("a declared nonzero exit code can be an expected application outcome", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ exitCode: 2 });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    const result = await runner.run({
+      root, program: "node", args: ["src/app.js"], timeoutMs: 1000,
+      assertions: [
+        { type: "exit_code", value: 2 },
+        { type: "stderr_contains", value: "app stderr" }
+      ],
+      approve: async () => true
+    });
+    assert.equal(result.exitCode, 2);
+    assert.equal(result.processSucceeded, true);
+    assert.equal(result.acceptanceVerified, true);
+    assert.equal(result.passed, true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 test("runner timeout stops only its own named container and reports no pass", async () => {
   const root = await makeWorkspace();
   const docker = fakeDocker({ hang: true });

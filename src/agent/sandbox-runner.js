@@ -608,8 +608,9 @@ class SandboxRunner {
       const started = Date.now();
       const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal });
       const behavioral = evaluateAssertions(assertions, run);
-      const processSucceeded = run.exitCode === 0 && !run.timedOut && !run.cancelled &&
-        !run.stdoutTruncated && !run.stderrTruncated;
+      const expectedExit = assertions.find(item => item.type === "exit_code");
+      const processSucceeded = run.exitCode === (expectedExit ? expectedExit.value : 0) &&
+        !run.timedOut && !run.cancelled && !run.stdoutTruncated && !run.stderrTruncated;
       return {
         command: [program, ...args], containerId: run.containerId,
         exitCode: run.exitCode,
