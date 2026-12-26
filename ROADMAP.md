@@ -7,8 +7,8 @@ This roadmap tracks implementation status from repository evidence. A check mark
 - [x] Preserve the existing Ollama chat path and structured `format` requests.
 - [x] Add one provider factory and explicit Ollama/LocalAI selection through `LOCALCODER_PROVIDER`.
 - [x] Route model listing, chat, one-shot proposals and multi-step tasks through the selected loopback runtime.
-- [ ] Add bounded Ollama/LocalAI streaming with incremental decoding, cancellation and exact final-response validation.
-- [ ] Add a provider capability contract for structured outputs and native function-tool round trips; test each capability against actual installed models.
+- [x] Add bounded streaming on the shared Ollama-compatible chat transport, with incremental UTF-8/NDJSON decoding, cancellation, a response-byte limit and explicit final completion validation.
+- [ ] Add a provider capability contract for structured outputs and native function-tool round trips; test each capability against actual installed models. The current multi-step agent still uses its validated JSON tool-decision envelope rather than native `message.tool_calls`.
 - [ ] Add optional LocalAI authentication for a loopback server when authentication is explicitly enabled, without storing secrets in project files.
 
 ## Application execution and sandboxing

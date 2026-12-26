@@ -68,6 +68,14 @@ Both providers are restricted to loopback HTTP(S) URLs. `LOCALCODER_BASE_URL` ma
 
 This first integration deliberately uses LocalAI's Ollama-compatible API. Native OpenAI function-tool round trips and visible streamed token events are separate follow-up work; they are not claimed by this compatibility adapter. LocalCoder's current agent protocol continues to validate its own structured tool-decision envelope. LocalAI authentication is not yet supported by this adapter.
 
+## Multi-step model streaming
+
+The multi-step agent streams responses through the shared Ollama-compatible `/api/chat` client (Ollama remains the default; LocalAI can be selected explicitly). Incremental output is forwarded to the desktop as a bounded partial preview. It is observational only: the agent does not execute a tool or accept a final answer from partial text.
+
+The client decodes NDJSON incrementally with strict UTF-8 handling, a 2 MiB response-byte ceiling, cancellation propagation and an explicit `done: true` completion marker. A `done_reason: "length"`, malformed/truncated stream, invalid UTF-8, oversized response or cancellation is rejected. Only the exact accumulated body from a completed stream reaches the existing structured decision validator.
+
+This does not yet implement native provider function-tool round trips. The multi-step agent continues to use LocalCoder's own validated JSON `tool_call` decision envelope. Streaming and structured JSON request behavior have deterministic tests, but live compatibility with an installed LocalAI server and the target Qwen model remains unverified.
+
 ## Live Ollama agent benchmark
 
 Run a controlled end-to-end coding task against the model installed in your local Ollama instance:
