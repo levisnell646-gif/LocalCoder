@@ -406,6 +406,14 @@ class SandboxRunner {
     let digests;
     try { digests = JSON.parse(raw); } catch { throw new Error("Docker returned an invalid local image digest list."); }
     if (!Array.isArray(digests) || !digests.includes(image)) throw new Error("The exact digest-pinned sandbox image is not present locally. LocalCoder will not pull images automatically.");
+
+    const rawVolumes = await this.runDocker(["image", "inspect", "--format", "{{json .Config.Volumes}}", image], { timeoutMs: 10000, signal });
+    let declaredVolumes;
+    try { declaredVolumes = JSON.parse(rawVolumes || "null"); }
+    catch { throw new Error("Docker returned invalid declared-volume metadata for the sandbox image."); }
+    if (declaredVolumes && (typeof declaredVolumes !== "object" || Array.isArray(declaredVolumes) || Object.keys(declaredVolumes).length > 0)) {
+      throw new Error("The sandbox image declares writable Docker volumes. LocalCoder requires an image without declared volumes so application writes remain inside explicitly bounded container paths.");
+    }
   }
 
   async stopContainer(containerName) {

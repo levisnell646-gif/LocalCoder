@@ -14,7 +14,7 @@ const { ToolExecutor } = require("../src/agent/tool-executor");
 
 const IMAGE = "registry.example/localcoder-node@sha256:" + "a".repeat(64);
 
-function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///var/run/docker.sock", digests, hang = false, exitCode = 0 } = {}) {
+function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///var/run/docker.sock", digests, volumes = null, hang = false, exitCode = 0 } = {}) {
   const calls = [];
   let runningContainer = null;
   let receivedInput = "";
@@ -40,8 +40,12 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
     } else if (args[0] === "info") {
       setImmediate(() => child.finish(0, null, platform + "\n"));
     } else if (args[0] === "image" && args[1] === "inspect") {
-      const values = digests === undefined ? [image] : digests;
-      setImmediate(() => child.finish(0, null, JSON.stringify(values)));
+      if (args.includes("{{json .Config.Volumes}}")) {
+        setImmediate(() => child.finish(0, null, JSON.stringify(volumes)));
+      } else {
+        const values = digests === undefined ? [image] : digests;
+        setImmediate(() => child.finish(0, null, JSON.stringify(values)));
+      }
     } else if (args[0] === "run") {
       runningContainer = child;
       const cidIndex = args.indexOf("--cidfile");
@@ -343,6 +347,19 @@ test("runner refuses an image digest not present locally and never pulls it", as
     await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /not present locally/);
     assert.equal(docker.calls.some(item => item.args[0] === "run"), false);
     assert.equal(docker.calls.every(item => !item.args.includes("pull")), true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("runner rejects images with declared writable volumes before executing an application", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ volumes: { "/workspace/cache": {}, "/var/lib/example": {} } });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    await assert.rejects(
+      runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }),
+      /declares writable Docker volumes/
+    );
+    assert.equal(docker.calls.some(call => call.args[0] === "run"), false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
