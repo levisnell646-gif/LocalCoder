@@ -1,0 +1,241 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
+const {
+  SandboxRunner, LIMITS, validatePinnedImage, normalizeInputSequence,
+  createSanitizedSnapshot, buildDockerRunArgs
+} = require("../src/agent/sandbox-runner");
+const { ToolExecutor } = require("../src/agent/tool-executor");
+
+const IMAGE = "registry.example/localcoder-node@sha256:" + "a".repeat(64);
+
+function fakeDocker({ image = IMAGE, platform = "linux", digests, hang = false, exitCode = 0 } = {}) {
+  const calls = [];
+  let runningContainer = null;
+  let receivedInput = "";
+  const spawnImpl = (program, args) => {
+    calls.push({ program, args: [...args] });
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new PassThrough();
+    child.kill = signal => {
+      child.finish?.(null, signal || "SIGTERM");
+    };
+    child.finish = (code, signal = null, out = "", err = "") => {
+      child.stdout.end(out);
+      child.stderr.end(err);
+      setImmediate(() => child.emit("close", code, signal));
+    };
+
+    if (args[0] === "info") {
+      setImmediate(() => child.finish(0, null, platform + "\n"));
+    } else if (args[0] === "image" && args[1] === "inspect") {
+      const values = digests === undefined ? [image] : digests;
+      setImmediate(() => child.finish(0, null, JSON.stringify(values)));
+    } else if (args[0] === "run") {
+      runningContainer = child;
+      const cidIndex = args.indexOf("--cidfile");
+      const cidPath = args[cidIndex + 1];
+      fs.writeFile(cidPath, "b".repeat(64)).catch(() => {});
+      child.stdin.on("data", chunk => { receivedInput += chunk.toString(); });
+      child.stdin.on("end", () => {
+        if (!hang) {
+          setImmediate(() => child.finish(exitCode, null, "app stdout\n", "app stderr\n"));
+        }
+      });
+    } else if (args[0] === "stop" || args[0] === "rm") {
+      setImmediate(() => {
+        runningContainer?.finish?.(137, "SIGTERM");
+        child.finish(0);
+      });
+    } else {
+      setImmediate(() => child.finish(2, null, "", "unexpected docker command"));
+    }
+    return child;
+  };
+  return { spawnImpl, calls, readInput: () => receivedInput };
+}
+
+async function makeWorkspace() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-sandbox-test-"));
+  await fs.mkdir(path.join(root, "src"));
+  await fs.mkdir(path.join(root, "node_modules", "tiny"));
+  await fs.writeFile(path.join(root, "src", "app.js"), "process.stdout.write('ok');\n");
+  await fs.writeFile(path.join(root, "node_modules", "tiny", "index.js"), "module.exports = 1;\n");
+  await fs.writeFile(path.join(root, ".env"), "SECRET=do-not-copy\n");
+  await fs.writeFile(path.join(root, "api_token.json"), "{\"token\":\"do-not-copy\"}\n");
+  await fs.mkdir(path.join(root, ".git"));
+  await fs.writeFile(path.join(root, ".git", "config"), "credential=do-not-copy\n");
+  await fs.writeFile(path.join(root, ".env.example"), "EXAMPLE=1\n");
+  return root;
+}
+
+test("pinned image validation accepts only full sha256 references", () => {
+  assert.equal(validatePinnedImage(IMAGE), IMAGE);
+  for (const image of ["node:22", "node:22@sha256:abc", "https://example.com/image", "", null]) {
+    assert.throws(() => validatePinnedImage(image), /pre-pulled image pinned/);
+  }
+});
+
+test("input sequences are ordered, bounded and preserve text literally", () => {
+  assert.deepEqual(normalizeInputSequence([{ delayMs: 0, text: "first\n" }, { delayMs: 10, text: "second\n" }], 1000), [
+    { delayMs: 0, text: "first\n" }, { delayMs: 10, text: "second\n" }
+  ]);
+  assert.throws(() => normalizeInputSequence([{ delayMs: 10, text: "later" }, { delayMs: 0, text: "earlier" }], 1000), /Invalid inputSequence/);
+  assert.throws(() => normalizeInputSequence([{ delayMs: 1000, text: "late" }], 1000), /Invalid inputSequence/);
+  assert.throws(() => normalizeInputSequence([{ delayMs: 0, text: "x".repeat(LIMITS.maxInputBytes + 1) }], 1000), /stdin input exceeds/);
+});
+
+test("Docker run flags require isolated, read-only, non-root, bounded execution", () => {
+  const args = buildDockerRunArgs({
+    image: IMAGE, snapshot: "/tmp/workspace", containerName: "localcoder-test",
+    cidfile: "/tmp/container-id", program: "node", args: ["app.js", "--mode", "test"]
+  });
+  for (const required of [
+    "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL",
+    "--security-opt=no-new-privileges:true", "--pids-limit=64", "--memory=512m",
+    "--memory-swap=512m", "--cpus=1", "--user", "65532:65532",
+    "--workdir", "/workspace", "--mount", "type=bind,source=/tmp/workspace,target=/workspace,readonly",
+    "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m"
+  ]) assert.ok(args.includes(required), "missing Docker restriction: " + required);
+  assert.equal(args.includes("--privileged"), false);
+  assert.equal(args.includes("--network=host"), false);
+  assert.equal(args.includes("/var/run/docker.sock"), false);
+});
+
+test("snapshot skips secrets, hidden data and symlinks but includes source and dependencies", async () => {
+  const root = await makeWorkspace();
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-outside-"));
+  const snapshotParent = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-snapshot-"));
+  const snapshot = path.join(snapshotParent, "workspace");
+  try {
+    await fs.writeFile(path.join(outside, "outside.txt"), "outside");
+    try { await fs.symlink(outside, path.join(root, "escape"), "dir"); } catch {}
+    const result = await createSanitizedSnapshot(root, snapshot);
+    assert.ok(result.files >= 2);
+    assert.ok(result.skippedSensitive >= 1);
+    const copied = await fs.readFile(path.join(snapshot, "src", "app.js"), "utf8");
+    assert.match(copied, /process.stdout/);
+    assert.equal(await fs.readFile(path.join(snapshot, "node_modules", "tiny", "index.js"), "utf8"), "module.exports = 1;\n");
+    await assert.rejects(fs.access(path.join(snapshot, ".env")));
+    await assert.rejects(fs.access(path.join(snapshot, "api_token.json")));
+    await assert.rejects(fs.access(path.join(snapshot, ".git")));
+    await assert.rejects(fs.access(path.join(snapshot, "escape")));
+    assert.equal((await fs.stat(snapshot)).mode & 0o222, 0);
+    assert.equal((await fs.stat(path.join(snapshot, "src", "app.js"))).mode & 0o222, 0);
+  } finally {
+    await fs.chmod(snapshot, 0o700).catch(() => {});
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(outside, { recursive: true, force: true });
+    await fs.rm(snapshotParent, { recursive: true, force: true });
+  }
+});
+
+test("runner executes through the verified local Docker image and passes bounded stdin", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker();
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    const result = await runner.run({
+      root, program: "node", args: ["src/app.js"],
+      inputSequence: [{ delayMs: 0, text: "name\n" }, { delayMs: 0, text: "quit\n" }],
+      timeoutMs: 30000
+    });
+    assert.equal(result.sandboxed, true);
+    assert.equal(result.isolation, "docker-linux-container");
+    assert.equal(result.networkDisabled, true);
+    assert.equal(result.workspaceReadOnly, true);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.passed, true);
+    assert.equal(result.stdout, "app stdout\n");
+    assert.equal(result.stderr, "app stderr\n");
+    assert.equal(docker.readInput(), "name\nquit\n");
+    assert.equal(docker.calls.filter(item => item.args[0] === "run").length, 1);
+    const runArgs = docker.calls.find(item => item.args[0] === "run").args;
+    assert.ok(runArgs.includes("--pull=never"));
+    assert.ok(runArgs.includes("--network=none"));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("runner refuses non-Linux Docker engines before image inspection or execution", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ platform: "windows" });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /requires a Linux-container Docker engine/);
+    assert.equal(docker.calls.some(item => item.args[0] === "image"), false);
+    assert.equal(docker.calls.some(item => item.args[0] === "run"), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("runner refuses an image digest not present locally and never pulls it", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ digests: [] });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /not present locally/);
+    assert.equal(docker.calls.some(item => item.args[0] === "run"), false);
+    assert.equal(docker.calls.every(item => !item.args.includes("pull")), true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("runner timeout stops only its own named container and reports no pass", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ hang: true });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, limits: { maxTimeoutMs: 1000 } });
+    const result = await runner.run({ root, program: "node", args: ["hang.js"], timeoutMs: 1000 });
+    assert.equal(result.sandboxed, true);
+    assert.equal(result.timedOut, true);
+    assert.equal(result.passed, false);
+    assert.ok(docker.calls.some(item => item.args[0] === "stop" && item.args[3].startsWith("localcoder-")));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("run_application is gated by native approval and passes scenario data to the sandbox", async () => {
+  const root = await makeWorkspace();
+  let approval;
+  let invoked = false;
+  const state = { testResults: [], recordAction() {}, recordObservation() {} };
+  const sandboxRunner = {
+    async run(options) {
+      invoked = true;
+      assert.equal(options.root, root);
+      assert.equal(options.program, "node");
+      assert.deepEqual(options.args, ["src/app.js"]);
+      return { sandboxed: true, exitCode: 0, passed: true, stdout: "ok" };
+    }
+  };
+  try {
+    const executor = new ToolExecutor({
+      root, taskState: state,
+      commandApproval: async request => { approval = request; return true; },
+      sandboxRunner
+    });
+    const result = await executor.execute("run_application", {
+      program: "node", args: ["src/app.js"], inputSequence: [{ delayMs: 0, text: "go\n" }], timeoutMs: 5000
+    });
+    assert.equal(invoked, true);
+    assert.equal(approval.purpose, "sandbox-execution");
+    assert.equal(result.sandboxed, true);
+    assert.equal(state.testResults.length, 1);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("run_application cannot start when native command approval is disabled", async () => {
+  const root = await makeWorkspace();
+  let invoked = false;
+  try {
+    const executor = new ToolExecutor({
+      root, commandApproval: false,
+      sandboxRunner: { async run() { invoked = true; return {}; } }
+    });
+    await assert.rejects(executor.execute("run_application", { program: "node", args: ["app.js"] }), /requires explicit approval/);
+    assert.equal(invoked, false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
