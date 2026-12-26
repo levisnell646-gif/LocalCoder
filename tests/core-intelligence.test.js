@@ -48,6 +48,31 @@ test("planner validates dependencies and rejects cycles", () => {
   assert.throws(() => validatePlan(cyclic, task), /cycle/);
 });
 
+test("orchestrator forwards model chunks as progress and validates only the final complete decision", async () => {
+  const events = [];
+  let calls = 0;
+  const model = {
+    async respond({ onChunk }) {
+      calls += 1;
+      await onChunk("partial-");
+      await onChunk("decision");
+      return {
+        type: "final",
+        summary: "The model supplied a complete final decision.",
+        acceptanceEvidence: objective().acceptanceCriteria.map(item => ({
+          criterionId: item.id, status: "unverified", evidence: "No independent execution evidence."
+        }))
+      };
+    }
+  };
+  const executor = { async execute() { throw new Error("No tools expected."); } };
+  const orchestrator = new AgentOrchestrator({ model, executor });
+  const result = await orchestrator.run(objective(), { onEvent: event => events.push(event) });
+  assert.equal(calls, 1);
+  assert.equal(events.filter(event => event.type === "model_chunk").map(event => event.chunk).join(""), "partial-decision");
+  assert.equal(result.status, "partially_completed");
+});
+
 test("task state records actions and refuses invalid transitions", () => {
   const state = new TaskState(objective());
   state.recordAction({ tool: "read_file", success: true });

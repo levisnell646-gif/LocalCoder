@@ -25,7 +25,8 @@ async function runAgentWithProgress(runtime, operation) {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("agent:progress", {
         type: event.type, taskId: taskId || null, status: event.task?.status || null,
-        tool: event.tool || null, iteration: event.iteration || null
+        tool: event.tool || null, iteration: event.iteration || null,
+        chunk: event.type === "model_chunk" && typeof event.chunk === "string" ? event.chunk.slice(0, 4096) : null
       });
     }
   };

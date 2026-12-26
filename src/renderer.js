@@ -4,9 +4,17 @@ let lastTestOutput = "";
 let resumableTaskId = null;
 let activeTaskId = null;
 let agentProgressUnsubscribe = null;
+let streamedModelPreview = "";
 
 function showAgentProgress(progress) {
   if (progress.taskId) activeTaskId = progress.taskId;
+  if (progress.type === "task_started" || progress.type === "iteration") streamedModelPreview = "";
+  if (progress.type === "model_chunk" && typeof progress.chunk === "string") {
+    streamedModelPreview = (streamedModelPreview + progress.chunk).slice(-12000);
+    $("agent-progress").textContent = "Local model output (partial)\n" + streamedModelPreview;
+    $("agent-progress").hidden = false;
+    return;
+  }
   const label = progress.tool ? "Working with " + progress.tool :
     progress.type === "iteration" ? "Thinking · step " + progress.iteration :
     progress.type === "task_started" ? "Starting task…" :

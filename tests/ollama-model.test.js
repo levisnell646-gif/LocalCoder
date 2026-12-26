@@ -3,6 +3,22 @@ const assert = require("node:assert/strict");
 const { OllamaModel } = require("../src/agent/ollama-model");
 const { createObjectiveDraft, assertObjectivePreserved } = require("../src/agent/objective-engine");
 
+function ndjsonResponse(records, chunkSize = 3) {
+  const bytes = new TextEncoder().encode(records.map(item => JSON.stringify(item)).join("\n") + "\n");
+  return {
+    ok: true,
+    status: 200,
+    body: new ReadableStream({
+      start(controller) {
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+          controller.enqueue(bytes.slice(offset, offset + chunkSize));
+        }
+        controller.close();
+      }
+    })
+  };
+}
+
 function validAnalysis(overrides = {}) {
   return {
     requirements: ["Keep the exported API unchanged."],
@@ -86,6 +102,70 @@ test("model listing uses the local tags endpoint and rejects redirects", async (
     assert.deepEqual(await model.listModels(), ["qwen3:4b"]);
     assert.equal(request.url, "http://127.0.0.1:11434/api/tags");
     assert.equal(request.options.redirect, "error");
+  } finally { global.fetch = previousFetch; }
+});
+
+test("streamed chat accumulates exact NDJSON content across split UTF-8 chunks and only completes at done", async () => {
+  const previousFetch = global.fetch;
+  const records = [
+    { message: { content: "{\\"type\\":\\"tool_call\\",\\"tool\\":\\"read_file\\",\\"arguments\\":{\\"path\\":\\"src/" } } },
+    { message: { content: "café-🧪.js\\"}}" } },
+    { done: true, done_reason: "stop" }
+  ];
+  const chunks = [];
+  let request;
+  global.fetch = async (url, options) => {
+    request = { url: String(url), options, body: JSON.parse(options.body) };
+    return ndjsonResponse(records, 2);
+  };
+  try {
+    const model = new OllamaModel({ model: "qwen3:4b" });
+    const result = await model.chat([{ role: "user", content: "Return one tool decision." }], {
+      stream: true, onChunk: chunk => chunks.push(chunk)
+    });
+    assert.equal(result, "{\\"type\\":\\"tool_call\\",\\"tool\\":\\"read_file\\",\\"arguments\\":{\\"path\\":\\"src/café-🧪.js\\"}}");
+    assert.equal(chunks.join(""), result);
+    assert.equal(request.url, "http://127.0.0.1:11434/api/chat");
+    assert.equal(request.options.redirect, "error");
+    assert.equal(request.body.stream, true);
+    assert.equal(request.body.format, "json");
+  } finally { global.fetch = previousFetch; }
+});
+
+test("streamed chat rejects truncated, malformed and output-limit responses", async () => {
+  const previousFetch = global.fetch;
+  const cases = [
+    { name: "missing done marker", response: [{ message: { content: "partial" } }], expected: /without an explicit done:true/ },
+    { name: "malformed record", response: ["not-json"], expected: /malformed NDJSON/ },
+    { name: "length finish", response: [{ message: { content: "partial" } }, { done: true, done_reason: "length" }], expected: /output-token limit/ }
+  ];
+  try {
+    for (const item of cases) {
+      global.fetch = async () => item.response[0] === "not-json"
+        ? {
+            ok: true,
+            body: new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("not-json\n")); controller.close(); } })
+          }
+        : ndjsonResponse(item.response, 7);
+      const model = new OllamaModel({ model: "qwen3:4b" });
+      await assert.rejects(model.chat([{ role: "user", content: "test" }], { stream: true }), item.expected, item.name);
+    }
+    global.fetch = async () => ndjsonResponse([{ message: { content: "x".repeat(256) } }, { done: true }], 64);
+    const model = new OllamaModel({ model: "qwen3:4b" });
+    await assert.rejects(model.chat([{ role: "user", content: "test" }], { stream: true, maxResponseBytes: 128 }), /response limit/);
+  } finally { global.fetch = previousFetch; }
+});
+
+test("stream cancellation stops before a partial decision can be returned", async () => {
+  const previousFetch = global.fetch;
+  const controller = new AbortController();
+  global.fetch = async () => ndjsonResponse([{ message: { content: "{\\"type\\":\\"final\\"" } }, { done: true }], 5);
+  try {
+    const model = new OllamaModel({ model: "qwen3:4b" });
+    await assert.rejects(model.chat([{ role: "user", content: "test" }], {
+      stream: true, signal: controller.signal,
+      onChunk: () => controller.abort(new Error("cancelled in stream callback"))
+    }), /cancelled in stream callback/);
   } finally { global.fetch = previousFetch; }
 });
 
