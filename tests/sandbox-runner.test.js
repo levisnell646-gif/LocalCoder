@@ -65,7 +65,11 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
 
 async function removeReadonlyTree(directory) {
   const entries = await fs.readdir(directory, { withFileTypes: true }).catch(error => error.code === "ENOENT" ? [] : Promise.reject(error));
-  for (const entry of entries) if (entry.isDirectory()) await removeReadonlyTree(path.join(directory, entry.name));
+  for (const entry of entries) {
+    const child = path.join(directory, entry.name);
+    if (entry.isDirectory()) await removeReadonlyTree(child);
+    else if (entry.isFile()) await fs.chmod(child, 0o600).catch(() => {});
+  }
   await fs.chmod(directory, 0o700).catch(() => {});
 }
 
