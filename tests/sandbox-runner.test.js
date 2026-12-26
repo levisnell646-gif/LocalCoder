@@ -6,14 +6,14 @@ const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const {
-  SandboxRunner, LIMITS, validatePinnedImage, normalizeInputSequence,
+  SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, normalizeInputSequence,
   createSanitizedSnapshot, buildDockerRunArgs
 } = require("../src/agent/sandbox-runner");
 const { ToolExecutor } = require("../src/agent/tool-executor");
 
 const IMAGE = "registry.example/localcoder-node@sha256:" + "a".repeat(64);
 
-function fakeDocker({ image = IMAGE, platform = "linux", digests, hang = false, exitCode = 0 } = {}) {
+function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///var/run/docker.sock", digests, hang = false, exitCode = 0 } = {}) {
   const calls = [];
   let runningContainer = null;
   let receivedInput = "";
@@ -32,7 +32,9 @@ function fakeDocker({ image = IMAGE, platform = "linux", digests, hang = false, 
       setImmediate(() => child.emit("close", code, signal));
     };
 
-    if (args[0] === "info") {
+    if (args[0] === "context" && args[1] === "inspect") {
+      setImmediate(() => child.finish(0, null, dockerHost + "\n"));
+    } else if (args[0] === "info") {
       setImmediate(() => child.finish(0, null, platform + "\n"));
     } else if (args[0] === "image" && args[1] === "inspect") {
       const values = digests === undefined ? [image] : digests;
@@ -74,6 +76,26 @@ async function makeWorkspace() {
   await fs.writeFile(path.join(root, ".env.example"), "EXAMPLE=1\n");
   return root;
 }
+
+test("only local Docker sockets, pipes and loopback TCP endpoints are accepted", () => {
+  for (const endpoint of ["unix:///var/run/docker.sock", "npipe:////./pipe/docker_engine", "tcp://127.0.0.1:2375", "tcp://localhost:2375", "tcp://[::1]:2375"]) {
+    assert.equal(validateLocalDockerEndpoint(endpoint), true, endpoint);
+  }
+  for (const endpoint of ["ssh://remote-host", "tcp://192.0.2.10:2375", "tcp://docker.example.com:2375", "", null]) {
+    assert.equal(validateLocalDockerEndpoint(endpoint), false, String(endpoint));
+  }
+});
+
+test("runner rejects remote Docker contexts before image inspection", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ dockerHost: "ssh://remote-host" });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /local Docker endpoint/);
+    assert.equal(docker.calls.some(item => item.args[0] === "info"), false);
+    assert.equal(docker.calls.some(item => item.args[0] === "image"), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("pinned image validation accepts only full sha256 references", () => {
   assert.equal(validatePinnedImage(IMAGE), IMAGE);
