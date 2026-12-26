@@ -71,7 +71,7 @@ async function approveAgentCommand(request) {
     "Snapshot SHA-256: " + String(request.snapshot?.digest || "unavailable"),
     "Snapshot: " + String(request.snapshot?.files ?? "?") + " files, " + String(request.snapshot?.bytes ?? "?") + " bytes",
     "Staged files: " + JSON.stringify(Array.isArray(request.snapshot?.proposedFiles) ? request.snapshot.proposedFiles : []),
-    "Stdin: " + sandboxInput.length + " step(s), " + sandboxInputBytes + " UTF-8 bytes; " + JSON.stringify(sandboxInput.map(item => ({ delayMs: item.delayMs, text: String(item.text || "").slice(0, 120) }))).slice(0, 1400),
+    "Stdin: " + sandboxInput.length + " step(s), " + sandboxInputBytes + " UTF-8 bytes; SHA-256 " + String(request.inputDigest || "unavailable") + "; " + JSON.stringify(sandboxInput.map(item => ({ delayMs: item.delayMs, text: String(item.text || "").slice(0, 120) }))).slice(0, 1100),
     "Approval is bound to the exact snapshot digest and scenario."
   ].join("\n") : "";
   const answer = await dialog.showMessageBox(mainWindow, {

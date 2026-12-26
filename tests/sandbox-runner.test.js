@@ -159,6 +159,31 @@ test("post-discovery Docker commands pin the verified local endpoint", async () 
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("declined or cancelled snapshot approval never launches a container", async () => {
+  const root = await makeWorkspace();
+  const declined = fakeDocker();
+  const controller = new AbortController();
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: declined.spawnImpl });
+    await assert.rejects(
+      runner.run({ root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => false }),
+      /did not approve this exact application snapshot/
+    );
+    assert.equal(declined.calls.some(call => call.args[0] === "run"), false);
+
+    const cancelled = fakeDocker();
+    const cancelRunner = new SandboxRunner({ image: IMAGE, spawnImpl: cancelled.spawnImpl });
+    await assert.rejects(
+      cancelRunner.run({
+        root, program: "node", args: ["src/app.js"], timeoutMs: 1000, signal: controller.signal,
+        approve: async () => { controller.abort(new Error("cancelled while approving")); return true; }
+      }),
+      /cancelled while approving/
+    );
+    assert.equal(cancelled.calls.some(call => call.args[0] === "run"), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("SandboxRunner refuses execution without callable native approval", async () => {
   const root = await makeWorkspace(), docker = fakeDocker();
   const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });

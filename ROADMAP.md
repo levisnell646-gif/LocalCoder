@@ -14,6 +14,7 @@ Status is based on checked-in implementation; a code path is not marked producti
 - [x] Add an opt-in per-scenario Linux Docker runner using a pre-pulled digest-pinned image.
 - [x] Require a local Docker endpoint and Linux container engine; never pull images or fall back to host execution.
 - [x] Build a bounded sanitized workspace snapshot; exclude hidden configuration, credentials, key files and symlinks.
+- [x] Bind one-run native approval to a frozen workspace-plus-proposal SHA-256 manifest and exact execution scenario.
 - [x] Disable container network; make root filesystem and workspace read-only; run non-root with capabilities dropped, no-new-privileges, PID/memory/CPU/tmpfs/FD/time/stdin/output limits.
 - [x] Capture stdout, stderr, exit status, timeout/cancellation and support scripted stdin interaction.
 - [ ] Verify the runner on LeviPC with Docker Desktop and a deliberately pinned image; run calculator, stdin terminal app, runtime-crash and timeout fixtures.

@@ -412,7 +412,7 @@ class SandboxRunner {
     try { await this.runDocker(["rm", "--force", containerName], { timeoutMs: 5000 }); }
     catch { /* --rm may already have removed it. */ }
     const remaining = await this.runDocker(["ps", "-a", "--filter", "name=^/" + containerName + "$", "--format", "{{.Names}}"], { timeoutMs: 5000 });
-    if (remaining.split(/\\r?\\n/).some(name => name.trim() === containerName)) throw new Error("Docker still reports the application container after forced removal.");
+    if (remaining.split(/\r?\n/).some(name => name.trim() === containerName)) throw new Error("Docker still reports the application container after forced removal.");
     return { removed: true, verifiedAbsent: true };
   }
 
@@ -540,6 +540,7 @@ class SandboxRunner {
         image, program, args: [...args], timeoutMs,
         inputSequence: inputs.map(item => ({ delayMs: item.delayMs, text: item.text })),
         inputBytes: inputs.reduce((sum,item) => sum + Buffer.byteLength(item.text, "utf8"), 0),
+        inputDigest: crypto.createHash("sha256").update(JSON.stringify(inputs)).digest("hex"),
         snapshot: { digest: snapshot.digest, files: snapshot.files, bytes: snapshot.bytes,
           proposedFiles: [...snapshot.proposedFiles], manifest: snapshot.manifest }
       };
