@@ -68,8 +68,14 @@ test("orchestrator forwards model chunks as progress and validates only the fina
   const executor = { async execute() { throw new Error("No tools expected."); } };
   const orchestrator = new AgentOrchestrator({ model, executor });
   const result = await orchestrator.run(objective(), { onEvent: event => events.push(event) });
-  assert.equal(calls, 1);
-  assert.equal(events.filter(event => event.type === "model_chunk").map(event => event.chunk).join(""), "partial-decision");
+  // The first final response has no independently observed acceptance proof, so
+  // the existing verifier requests one bounded correction attempt.
+  assert.equal(calls, 2);
+  assert.equal(
+    events.filter(event => event.type === "model_chunk").map(event => event.chunk).join(""),
+    "partial-decisionpartial-decision"
+  );
+  assert.ok(events.some(event => event.type === "verification_incomplete"));
   assert.equal(result.status, "partially_completed");
 });
 
