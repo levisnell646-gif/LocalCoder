@@ -76,7 +76,7 @@ async function removeReadonlyTree(directory) {
 async function makeWorkspace() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-sandbox-test-"));
   await fs.mkdir(path.join(root, "src"));
-  await fs.mkdir(path.join(root, "node_modules", "tiny"));
+  await fs.mkdir(path.join(root, "node_modules", "tiny"), { recursive: true });
   await fs.writeFile(path.join(root, "src", "app.js"), "process.stdout.write('ok');\n");
   await fs.writeFile(path.join(root, "node_modules", "tiny", "index.js"), "module.exports = 1;\n");
   await fs.writeFile(path.join(root, ".env"), "SECRET=do-not-copy\n");
