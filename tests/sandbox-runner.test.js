@@ -227,7 +227,7 @@ test("application expected-behavior assertions are bounded and deterministic", (
   assert.throws(() => normalizeAssertions([{ type: "stdout_equals", value: "x".repeat(8193) }]), /NUL-free string/);
   assert.throws(() => normalizeAssertions([{ type: "stdout_contains", value: "bad\0value" }]), /NUL-free string/);
   assert.equal(evaluateAssertions([], { exitCode: 0, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false }).acceptanceVerified, false);
-  assert.equal(evaluateAssertions(checks, { exitCode: 0, stdout: "not ready", stderr: "", stdoutTruncated: false, stderrTruncated: false }).acceptanceVerified, false);
+  assert.equal(evaluateAssertions(checks, { exitCode: 0, stdout: "still waiting", stderr: "", stdoutTruncated: false, stderrTruncated: false }).acceptanceVerified, false);
   assert.equal(evaluateAssertions(checks, { exitCode: 0, stdout: "ready\n", stderr: "", stdoutTruncated: true, stderrTruncated: false }).acceptanceVerified, false);
 });
 
