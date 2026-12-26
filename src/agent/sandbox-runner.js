@@ -72,6 +72,51 @@ function normalizeInputSequence(sequence, timeoutMs, limits = LIMITS) {
   });
 }
 
+const ASSERTION_TYPES = new Set(["exit_code", "stdout_equals", "stdout_contains", "stderr_equals", "stderr_contains"]);
+
+function normalizeAssertions(assertions, limits = LIMITS) {
+  if (assertions === undefined) return [];
+  if (!Array.isArray(assertions) || assertions.length > 16) throw new Error("assertions must be an array containing no more than 16 checks.");
+  let totalBytes = 0;
+  return assertions.map((assertion, index) => {
+    if (!assertion || typeof assertion !== "object" || Array.isArray(assertion) || !ASSERTION_TYPES.has(assertion.type)) {
+      throw new Error("Invalid application assertion at index " + index + ".");
+    }
+    if (assertion.type === "exit_code") {
+      if (!Number.isInteger(assertion.value) || assertion.value < 0 || assertion.value > 255) throw new Error("An exit_code assertion must contain an integer from 0 to 255.");
+      return { type: assertion.type, value: assertion.value };
+    }
+    if (typeof assertion.value !== "string" || assertion.value.includes("\0") || Buffer.byteLength(assertion.value, "utf8") > 8192) {
+      throw new Error("A text assertion must contain a NUL-free string of no more than 8 KB.");
+    }
+    totalBytes += Buffer.byteLength(assertion.value, "utf8");
+    if (totalBytes > 16384) throw new Error("Application assertions exceed the 16 KB combined text limit.");
+    return { type: assertion.type, value: assertion.value };
+  });
+}
+
+function evaluateAssertions(assertions, result) {
+  const checks = assertions.map(assertion => {
+    let passed = false;
+    let actualPreview = null;
+    switch (assertion.type) {
+      case "exit_code": passed = result.exitCode === assertion.value; actualPreview = String(result.exitCode); break;
+      case "stdout_equals": passed = result.stdout === assertion.value; actualPreview = result.stdout.slice(0, 300); break;
+      case "stdout_contains": passed = result.stdout.includes(assertion.value); actualPreview = result.stdout.slice(0, 300); break;
+      case "stderr_equals": passed = result.stderr === assertion.value; actualPreview = result.stderr.slice(0, 300); break;
+      case "stderr_contains": passed = result.stderr.includes(assertion.value); actualPreview = result.stderr.slice(0, 300); break;
+    }
+    return { type: assertion.type, expected: assertion.value, passed, actualPreview };
+  });
+  const completeOutput = !result.stdoutTruncated && !result.stderrTruncated;
+  const acceptanceVerified = assertions.length > 0 && completeOutput && checks.every(item => item.passed);
+  return {
+    assertionResults: checks, acceptanceVerified,
+    reason: assertions.length === 0 ? "No expected-behavior assertions were supplied; process exit status alone is not application acceptance." :
+      !completeOutput ? "Captured output was truncated, so expected-behavior assertions cannot be accepted." :
+      checks.some(item => !item.passed) ? "One or more expected-behavior assertions failed." : null
+  };
+}
 function isInside(root, candidate) {
   const relative = path.relative(root, candidate);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
@@ -519,7 +564,7 @@ class SandboxRunner {
     });
   }
 
-  async run({ root, program, args = [], inputSequence, proposedFiles = [], timeoutMs = 30000, signal, approve } = {}) {
+  async run({ root, program, args = [], inputSequence, assertions: rawAssertions, proposedFiles = [], timeoutMs = 30000, signal, approve } = {}) {
     if (signal?.aborted) throw new Error("Application execution was cancelled before start.");
     if (typeof approve !== "function") throw new Error("A callable native per-scenario approval callback is required.");
     if (!root) throw new Error("A selected application workspace is required.");
@@ -535,6 +580,7 @@ class SandboxRunner {
       throw new Error("Application timeout must be between 1,000 and " + this.limits.maxTimeoutMs + " milliseconds.");
     }
     const inputs = normalizeInputSequence(inputSequence, timeoutMs, this.limits);
+    const assertions = normalizeAssertions(rawAssertions, this.limits);
     const image = validatePinnedImage(this.image);
     await this.inspectDocker(signal);
     await this.inspectImage(image, signal);
@@ -549,6 +595,8 @@ class SandboxRunner {
         inputSequence: inputs.map(item => ({ delayMs: item.delayMs, text: item.text })),
         inputBytes: inputs.reduce((sum,item) => sum + Buffer.byteLength(item.text, "utf8"), 0),
         inputDigest: crypto.createHash("sha256").update(JSON.stringify(inputs)).digest("hex"),
+        assertions: assertions.map(item => ({ ...item })),
+        assertionDigest: crypto.createHash("sha256").update(JSON.stringify(assertions)).digest("hex"),
         snapshot: { digest: snapshot.digest, files: snapshot.files, bytes: snapshot.bytes,
           proposedFiles: [...snapshot.proposedFiles], manifest: snapshot.manifest }
       };
@@ -559,10 +607,17 @@ class SandboxRunner {
       const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program, args });
       const started = Date.now();
       const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal });
+      const behavioral = evaluateAssertions(assertions, run);
+      const processSucceeded = run.exitCode === 0 && !run.timedOut && !run.cancelled &&
+        !run.stdoutTruncated && !run.stderrTruncated;
       return {
         command: [program, ...args], containerId: run.containerId,
         exitCode: run.exitCode,
-        passed: run.exitCode === 0 && !run.timedOut && !run.cancelled && !run.stdoutTruncated && !run.stderrTruncated,
+        passed: processSucceeded && behavioral.acceptanceVerified,
+        processSucceeded,
+        acceptanceVerified: behavioral.acceptanceVerified,
+        assertionResults: behavioral.assertionResults,
+        acceptanceFailure: behavioral.reason,
         timedOut: run.timedOut, cancelled: run.cancelled, signal: run.signal,
         elapsedMs: Date.now() - started,
         stdout: run.stdout, stderr: run.stderr,
@@ -577,4 +632,4 @@ class SandboxRunner {
   }
 }
 
-module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess };
+module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence, normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess };
