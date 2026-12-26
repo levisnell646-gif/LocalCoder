@@ -113,6 +113,23 @@ test("only local Docker sockets, pipes and loopback TCP endpoints are accepted",
   }
 });
 
+test("workspace snapshot checks cancellation before traversing files", async () => {
+  const root = await makeWorkspace();
+  const destination = path.join(os.tmpdir(), "localcoder-cancelled-snapshot-" + crypto.randomUUID());
+  const controller = new AbortController();
+  controller.abort(new Error("cancelled by test"));
+  try {
+    await assert.rejects(
+      createSanitizedSnapshot(root, destination, LIMITS, [], controller.signal),
+      /cancelled by test/
+    );
+    await assert.rejects(fs.access(destination));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(destination, { recursive: true, force: true });
+  }
+});
+
 test("runner rejects remote Docker contexts before image inspection", async () => {
   const root = await makeWorkspace();
   const docker = fakeDocker({ dockerHost: "ssh://remote-host" });
