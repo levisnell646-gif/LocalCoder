@@ -87,11 +87,11 @@ async function makeDirectoriesReadOnly(directory) {
 
 function validateProposedPath(relativePath) {
   if (typeof relativePath !== "string" || !relativePath.trim() || relativePath.length > 1024 ||
-      relativePath.includes("\\0") || path.posix.isAbsolute(relativePath) || path.win32.isAbsolute(relativePath)) {
+      relativePath.includes(String.fromCharCode(0)) || path.posix.isAbsolute(relativePath) || path.win32.isAbsolute(relativePath)) {
     throw new Error("Proposed application paths must be non-empty relative paths.");
   }
-  const segments = relativePath.replace(/\\\\/g, "/").split("/");
-  if (segments.some(segment => !segment || segment === "." || segment === ".." ||
+  const segments = relativePath.split(/[\\/]/);
+  if (segments.some(segment => !segment || segment === "." || segment === ".." || segment.includes(":") ||
       segment.startsWith(".") || EXCLUDED_DIRECTORIES.has(segment.toLowerCase()) ||
       SECRET_NAME.test(segment) || SECRET_EXTENSION.test(segment) || EXCLUDED_FILES.has(segment.toLowerCase()))) {
     throw new Error("Proposed application path contains a hidden, sensitive or unsafe path segment.");
@@ -447,4 +447,4 @@ class SandboxRunner {
   }
 }
 
-module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, normalizeInputSequence, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess };
+module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess };
