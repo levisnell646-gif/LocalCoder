@@ -33,7 +33,7 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
     };
 
     if (args[0] === "context" && args[1] === "inspect") {
-      setImmediate(() => child.finish(0, null, dockerHost + "\n"));
+      setImmediate(() => child.finish(0, null, JSON.stringify([{ Endpoints: { docker: { Host: dockerHost } } }])));
     } else if (args[0] === "info") {
       setImmediate(() => child.finish(0, null, platform + "\n"));
     } else if (args[0] === "image" && args[1] === "inspect") {
