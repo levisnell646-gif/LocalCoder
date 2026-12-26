@@ -83,6 +83,12 @@ async function makeWorkspace() {
   await fs.writeFile(path.join(root, "api_token.json"), "{\"token\":\"do-not-copy\"}\n");
   await fs.mkdir(path.join(root, ".git"));
   await fs.writeFile(path.join(root, ".git", "config"), "credential=do-not-copy\n");
+  await fs.mkdir(path.join(root, "dist"), { recursive: true });
+  await fs.writeFile(path.join(root, "dist", "compiled.js"), "module.exports = \"built\";\n");
+  await fs.mkdir(path.join(root, "vendor"), { recursive: true });
+  await fs.writeFile(path.join(root, "vendor", "runtime.js"), "module.exports = \"vendor\";\n");
+  await fs.mkdir(path.join(root, ".next"), { recursive: true });
+  await fs.writeFile(path.join(root, ".next", "BUILD_ID"), "build-id\n");
   await fs.writeFile(path.join(root, ".env.example"), "EXAMPLE=1\n");
   return root;
 }
@@ -161,6 +167,9 @@ test("snapshot skips secrets, hidden data and symlinks but includes source and d
     const copied = await fs.readFile(path.join(snapshot, "src", "app.js"), "utf8");
     assert.match(copied, /process.stdout/);
     assert.equal(await fs.readFile(path.join(snapshot, "node_modules", "tiny", "index.js"), "utf8"), "module.exports = 1;\n");
+    assert.equal(await fs.readFile(path.join(snapshot, "dist", "compiled.js"), "utf8"), "module.exports = \"built\";\n");
+    assert.equal(await fs.readFile(path.join(snapshot, "vendor", "runtime.js"), "utf8"), "module.exports = \"vendor\";\n");
+    assert.equal(await fs.readFile(path.join(snapshot, ".next", "BUILD_ID"), "utf8"), "build-id\n");
     assert.equal(await fs.readFile(path.join(snapshot, ".env.example"), "utf8"), "EXAMPLE=1\n");
     await assert.rejects(fs.access(path.join(snapshot, ".env")));
     await assert.rejects(fs.access(path.join(snapshot, "api_token.json")));
