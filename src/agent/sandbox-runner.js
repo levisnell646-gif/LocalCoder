@@ -1,0 +1,364 @@
+const fs = require("node:fs/promises");
+const fsSync = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { spawn } = require("node:child_process");
+const crypto = require("node:crypto");
+
+const LIMITS = Object.freeze({
+  maxSnapshotBytes: 256 * 1024 * 1024,
+  maxFiles: 30000,
+  maxFileBytes: 24 * 1024 * 1024,
+  maxOutputBytes: 128 * 1024,
+  maxInputBytes: 16 * 1024,
+  maxInputSteps: 32,
+  maxTimeoutMs: 300000
+});
+const EXCLUDED_DIRECTORIES = new Set([
+  ".git", ".ssh", ".aws", ".gnupg", ".kube", ".config", ".docker",
+  ".next", "dist", "build", "coverage", "vendor", "target", "venv", ".venv"
+]);
+const EXCLUDED_FILES = new Set([
+  ".npmrc", ".pypirc", ".netrc", "credentials", "credentials.json",
+  "id_rsa", "id_ed25519", "known_hosts", "authorized_keys"
+]);
+const SECRET_NAME = /(?:secret|credential|password|token|api[_-]?key)/i;
+const SECRET_EXTENSION = /\.(?:pem|key|p12|pfx|p7b|p7c|der|keystore|jks)$/i;
+const PINNED_IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:+-]*@sha256:[a-f0-9]{64}$/i;
+const PROGRAM_NAME = /^(?:[A-Za-z0-9_./+-]{1,256})$/;
+
+function validatePinnedImage(image) {
+  if (typeof image !== "string" || !PINNED_IMAGE.test(image)) {
+    throw new Error("Set LOCALCODER_SANDBOX_IMAGE to a pre-pulled image pinned by its full sha256 digest (repository@sha256:<64 hex characters>).");
+  }
+  return image;
+}
+
+function normalizeInputSequence(sequence, timeoutMs, limits = LIMITS) {
+  if (sequence === undefined) return [];
+  if (!Array.isArray(sequence) || sequence.length > limits.maxInputSteps) {
+    throw new Error("inputSequence must be an array with no more than " + limits.maxInputSteps + " steps.");
+  }
+  let previousDelay = -1;
+  let totalBytes = 0;
+  return sequence.map((step, index) => {
+    if (!step || typeof step !== "object" || Array.isArray(step) ||
+        typeof step.text !== "string" || step.text.includes("\u0000") ||
+        !Number.isInteger(step.delayMs) || step.delayMs < previousDelay ||
+        step.delayMs < 0 || step.delayMs >= timeoutMs) {
+      throw new Error("Invalid inputSequence step at index " + index + ".");
+    }
+    previousDelay = step.delayMs;
+    totalBytes += Buffer.byteLength(step.text, "utf8");
+    if (totalBytes > limits.maxInputBytes) {
+      throw new Error("Application stdin input exceeds " + limits.maxInputBytes + " bytes.");
+    }
+    return { delayMs: step.delayMs, text: step.text };
+  });
+}
+
+function isInside(root, candidate) {
+  const relative = path.relative(root, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+function shouldSkipFile(name) {
+  const lower = name.toLowerCase();
+  return (lower.startsWith(".env") && lower !== ".env.example") ||
+    EXCLUDED_FILES.has(lower) || SECRET_NAME.test(name) || SECRET_EXTENSION.test(name) ||
+    lower === ".ds_store" || lower === "thumbs.db";
+}
+
+async function makeDirectoriesReadOnly(directory) {
+  const entries = await fs.readdir(directory, { withFileTypes: true });
+  for (const entry of entries) if (entry.isDirectory()) await makeDirectoriesReadOnly(path.join(directory, entry.name));
+  await fs.chmod(directory, 0o555);
+}
+
+async function createSanitizedSnapshot(root, destination, limits = LIMITS) {
+  const realRoot = await fs.realpath(root);
+  if (!(await fs.stat(realRoot)).isDirectory()) throw new Error("The selected application workspace must be a directory.");
+  const summary = { files: 0, bytes: 0, skippedSymlinks: 0, skippedSensitive: 0, skippedSpecial: 0 };
+  const pending = [{ source: realRoot, target: destination }];
+  await fs.mkdir(destination, { recursive: true, mode: 0o700 });
+
+  while (pending.length) {
+    const current = pending.pop();
+    const currentReal = await fs.realpath(current.source);
+    if (!isInside(realRoot, currentReal)) throw new Error("Snapshot traversal escaped the selected workspace.");
+    const entries = await fs.readdir(currentReal, { withFileTypes: true });
+    for (const entry of entries) {
+      const name = entry.name;
+      if (!name || name === "." || name === "..") continue;
+      if (name.startsWith(".")) { summary.skippedSensitive += 1; continue; }
+      if (EXCLUDED_DIRECTORIES.has(name.toLowerCase())) { summary.skippedSensitive += 1; continue; }
+      const source = path.join(currentReal, name);
+      const target = path.join(current.target, name);
+      const metadata = await fs.lstat(source);
+      if (metadata.isSymbolicLink()) { summary.skippedSymlinks += 1; continue; }
+      if (metadata.isDirectory()) {
+        await fs.mkdir(target, { recursive: true, mode: 0o700 });
+        pending.push({ source, target });
+        continue;
+      }
+      if (!metadata.isFile()) { summary.skippedSpecial += 1; continue; }
+      if (shouldSkipFile(name)) { summary.skippedSensitive += 1; continue; }
+      if (metadata.size > limits.maxFileBytes) throw new Error("Snapshot file exceeds the per-file limit: " + name);
+      if (summary.files + 1 > limits.maxFiles || summary.bytes + metadata.size > limits.maxSnapshotBytes) {
+        throw new Error("Application snapshot exceeds the configured file-count or total-size limit.");
+      }
+      const realFile = await fs.realpath(source);
+      if (!isInside(realRoot, realFile)) throw new Error("Snapshot file resolved outside the selected workspace.");
+      const noFollow = typeof fsSync.constants.O_NOFOLLOW === "number" ? fsSync.constants.O_NOFOLLOW : 0;
+      const handle = await fs.open(source, fsSync.constants.O_RDONLY | noFollow);
+      try {
+        const opened = await handle.stat();
+        if (!opened.isFile() || opened.size > limits.maxFileBytes) throw new Error("Snapshot encountered an invalid or oversized file: " + name);
+        const bytes = await handle.readFile();
+        if (summary.bytes + bytes.length > limits.maxSnapshotBytes) throw new Error("Application snapshot exceeds its total-size limit.");
+        await fs.writeFile(target, bytes, { flag: "wx", mode: opened.mode & 0o111 ? 0o555 : 0o444 });
+        summary.files += 1;
+        summary.bytes += bytes.length;
+      } finally { await handle.close(); }
+    }
+  }
+  await makeDirectoriesReadOnly(destination);
+  return { root: destination, ...summary };
+}
+
+function captureProcess(spawnImpl, program, args, options = {}) {
+  const timeoutMs = Number.isInteger(options.timeoutMs) ? options.timeoutMs : 10000;
+  const maxOutputBytes = Number.isInteger(options.maxOutputBytes) ? options.maxOutputBytes : 32768;
+  const signal = options.signal;
+  if (signal?.aborted) return Promise.resolve({ exitCode: null, timedOut: false, cancelled: true, stdout: "", stderr: "" });
+  return new Promise((resolve, reject) => {
+    const stdout = [], stderr = [];
+    let stdoutBytes = 0, stderrBytes = 0, stdoutTruncated = false, stderrTruncated = false;
+    let timedOut = false, cancelled = false, settled = false, child, timer;
+    const append = (chunks, buffer, isStdout) => {
+      const current = isStdout ? stdoutBytes : stderrBytes;
+      const remaining = Math.max(0, maxOutputBytes - current);
+      if (remaining) {
+        const piece = buffer.subarray(0, remaining);
+        chunks.push(piece);
+        if (isStdout) stdoutBytes += piece.length; else stderrBytes += piece.length;
+      }
+      if (buffer.length > remaining) {
+        if (isStdout) stdoutTruncated = true; else stderrTruncated = true;
+      }
+    };
+    const abort = () => { cancelled = true; try { child?.kill("SIGTERM"); } catch {} };
+    const finish = (error, code, closeSignal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      if (error) return reject(error);
+      resolve({
+        exitCode: Number.isInteger(code) ? code : null, signal: closeSignal || null,
+        timedOut, cancelled,
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr: Buffer.concat(stderr).toString("utf8"),
+        stdoutTruncated, stderrTruncated
+      });
+    };
+    try { child = spawnImpl(program, args, { cwd: options.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }); }
+    catch (error) { finish(error); return; }
+    child.stdout?.on("data", chunk => append(stdout, Buffer.from(chunk), true));
+    child.stderr?.on("data", chunk => append(stderr, Buffer.from(chunk), false));
+    child.once("error", error => finish(error));
+    child.once("close", (code, closeSignal) => finish(null, code, closeSignal));
+    timer = setTimeout(() => { timedOut = true; try { child.kill("SIGTERM"); } catch {} }, timeoutMs);
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    try { child.stdin?.end(options.stdin === undefined ? undefined : options.stdin); } catch { try { child.stdin?.end(); } catch {} }
+  });
+}
+
+async function runCheckedDocker(spawnImpl, args, options = {}) {
+  const result = await captureProcess(spawnImpl, "docker", args, options);
+  if (result.cancelled) throw new Error("Docker setup was cancelled.");
+  if (result.timedOut) throw new Error("Docker setup command timed out.");
+  if (result.exitCode !== 0) {
+    const detail = (result.stderr || result.stdout).trim().slice(0, 1500);
+    throw new Error("Docker command failed (" + String(result.exitCode) + "): " + (detail || "no diagnostic output"));
+  }
+  return result.stdout.trim();
+}
+
+function buildDockerRunArgs({ image, snapshot, containerName, cidfile, program, args }) {
+  return [
+    "run", "--rm", "--interactive", "--init", "--pull=never",
+    "--name", containerName, "--cidfile", cidfile,
+    "--network=none", "--read-only", "--cap-drop=ALL",
+    "--security-opt=no-new-privileges:true",
+    "--pids-limit=64", "--memory=512m", "--memory-swap=512m", "--cpus=1",
+    "--ulimit=nofile=128:128",
+    "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",
+    "--env", "HOME=/tmp", "--env", "TMPDIR=/tmp",
+    "--workdir", "/workspace", "--user", "65532:65532",
+    "--mount", "type=bind,source=" + snapshot + ",target=/workspace,readonly",
+    "--entrypoint", program, image, ...args
+  ];
+}
+
+class SandboxRunner {
+  constructor({ image = process.env.LOCALCODER_SANDBOX_IMAGE, spawnImpl = spawn, limits = LIMITS } = {}) {
+    this.image = image;
+    this.spawnImpl = spawnImpl;
+    this.limits = { ...LIMITS, ...limits };
+  }
+
+  async inspectDocker(signal) {
+    const osType = await runCheckedDocker(this.spawnImpl, ["info", "--format", "{{.OSType}}"], { timeoutMs: 10000, signal });
+    if (osType.toLowerCase() !== "linux") throw new Error("LocalCoder application isolation requires a Linux-container Docker engine. No host-execution fallback is available.");
+  }
+
+  async inspectImage(image, signal) {
+    const raw = await runCheckedDocker(this.spawnImpl, ["image", "inspect", "--format", "{{json .RepoDigests}}", image], { timeoutMs: 10000, signal });
+    let digests;
+    try { digests = JSON.parse(raw); } catch { throw new Error("Docker returned an invalid local image digest list."); }
+    if (!Array.isArray(digests) || !digests.includes(image)) throw new Error("The exact digest-pinned sandbox image is not present locally. LocalCoder will not pull images automatically.");
+  }
+
+  async stopContainer(containerName) {
+    try {
+      await runCheckedDocker(this.spawnImpl, ["stop", "--time", "1", containerName], { timeoutMs: 5000 });
+    } catch {
+      await runCheckedDocker(this.spawnImpl, ["rm", "--force", containerName], { timeoutMs: 5000 }).catch(() => {});
+    }
+  }
+
+  async runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal }) {
+    return new Promise((resolve, reject) => {
+      const stdout = [], stderr = [];
+      let stdoutBytes = 0, stderrBytes = 0, stdoutTruncated = false, stderrTruncated = false;
+      let timedOut = false, cancelled = false, settled = false, child, timer, killTimer, stopPromise;
+      const inputTimers = [];
+      const clearInputs = () => { for (const timerId of inputTimers) clearTimeout(timerId); inputTimers.length = 0; };
+      const stop = () => {
+        if (!stopPromise) stopPromise = this.stopContainer(containerName).catch(() => {});
+        return stopPromise;
+      };
+      const endForLimit = () => {
+        clearInputs();
+        void stop();
+        killTimer = setTimeout(() => { try { child?.kill("SIGTERM"); } catch {} }, 5500);
+      };
+      const append = (chunks, chunk, isStdout) => {
+        const buffer = Buffer.from(chunk);
+        const current = isStdout ? stdoutBytes : stderrBytes;
+        const remaining = Math.max(0, this.limits.maxOutputBytes - current);
+        if (remaining > 0) {
+          const piece = buffer.subarray(0, remaining);
+          chunks.push(piece);
+          if (isStdout) stdoutBytes += piece.length; else stderrBytes += piece.length;
+        }
+        if (buffer.length > remaining) {
+          if (isStdout) stdoutTruncated = true; else stderrTruncated = true;
+          endForLimit();
+        }
+      };
+      const abort = () => {
+        cancelled = true;
+        clearInputs();
+        void stop();
+        killTimer = setTimeout(() => { try { child?.kill("SIGTERM"); } catch {} }, 5500);
+      };
+      const finish = async (error, code, closeSignal) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer); clearTimeout(killTimer); clearInputs();
+        signal?.removeEventListener("abort", abort);
+        if (timedOut || cancelled || stdoutTruncated || stderrTruncated) await stop();
+        if (error) return reject(error);
+        let containerId = "";
+        try { containerId = (await fs.readFile(cidfile, "utf8")).trim(); } catch {}
+        if (!/^[a-f0-9]{64}$/i.test(containerId)) {
+          return reject(new Error("Docker did not confirm that the application container was created. No host-execution fallback is available. " + Buffer.concat(stderr).toString("utf8").slice(0, 1000)));
+        }
+        resolve({
+          containerId, exitCode: Number.isInteger(code) ? code : null, signal: closeSignal || null,
+          timedOut, cancelled,
+          stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"),
+          stdoutTruncated, stderrTruncated
+        });
+      };
+      try { child = this.spawnImpl("docker", dockerArgs, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }); }
+      catch (error) { reject(error); return; }
+      child.stdout?.on("data", chunk => append(stdout, chunk, true));
+      child.stderr?.on("data", chunk => append(stderr, chunk, false));
+      child.once("error", error => { void finish(error); });
+      child.once("close", (code, closeSignal) => { void finish(null, code, closeSignal); });
+      timer = setTimeout(() => {
+        timedOut = true;
+        clearInputs();
+        void stop();
+        killTimer = setTimeout(() => { try { child?.kill("SIGTERM"); } catch {} }, 5500);
+      }, timeoutMs);
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
+      try {
+        if (!inputs.length) child.stdin?.end();
+        else inputs.forEach((input, index) => {
+          const send = () => {
+            if (settled || timedOut || cancelled) return;
+            try {
+              child.stdin?.write(input.text);
+              if (index === inputs.length - 1) child.stdin?.end();
+            } catch { try { child.stdin?.end(); } catch {} }
+          };
+          if (input.delayMs === 0) send();
+          else inputTimers.push(setTimeout(send, input.delayMs));
+        });
+      } catch { try { child.stdin?.end(); } catch {} }
+    });
+  }
+
+  async run({ root, program, args = [], inputSequence, timeoutMs = 30000, signal } = {}) {
+    if (signal?.aborted) throw new Error("Application execution was cancelled before start.");
+    if (!root) throw new Error("A selected application workspace is required.");
+    if (typeof program !== "string" || !PROGRAM_NAME.test(program) || program.startsWith("-")) {
+      throw new Error("Application program must be an executable name or absolute container path.");
+    }
+    if (!Array.isArray(args) || args.length > 64 ||
+        args.some(value => typeof value !== "string" || value.includes("\u0000") || value.length > 4096) ||
+        args.reduce((sum, value) => sum + Buffer.byteLength(value, "utf8"), 0) > 16384) {
+      throw new Error("Application arguments must be at most 64 literal strings totalling no more than 16 KB.");
+    }
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > this.limits.maxTimeoutMs) {
+      throw new Error("Application timeout must be between 1,000 and " + this.limits.maxTimeoutMs + " milliseconds.");
+    }
+    const inputs = normalizeInputSequence(inputSequence, timeoutMs, this.limits);
+    const image = validatePinnedImage(this.image);
+    await this.inspectDocker(signal);
+    await this.inspectImage(image, signal);
+
+    const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-sandbox-"));
+    const snapshotPath = path.join(temporaryRoot, "workspace");
+    const cidfile = path.join(temporaryRoot, "container-id");
+    try {
+      const snapshot = await createSanitizedSnapshot(root, snapshotPath, this.limits);
+      const containerName = "localcoder-" + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
+      const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program, args });
+      const started = Date.now();
+      const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal });
+      return {
+        command: [program, ...args], containerId: run.containerId,
+        exitCode: run.exitCode,
+        passed: run.exitCode === 0 && !run.timedOut && !run.cancelled && !run.stdoutTruncated && !run.stderrTruncated,
+        timedOut: run.timedOut, cancelled: run.cancelled, signal: run.signal,
+        elapsedMs: Date.now() - started,
+        stdout: run.stdout, stderr: run.stderr,
+        stdoutTruncated: run.stdoutTruncated, stderrTruncated: run.stderrTruncated,
+        sandboxed: true, isolation: "docker-linux-container", networkDisabled: true, workspaceReadOnly: true,
+        image, snapshot
+      };
+    } finally {
+      await fs.chmod(snapshotPath, 0o700).catch(() => {});
+      await fs.rm(temporaryRoot, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+module.exports = { SandboxRunner, LIMITS, validatePinnedImage, normalizeInputSequence, createSanitizedSnapshot, buildDockerRunArgs, captureProcess };
