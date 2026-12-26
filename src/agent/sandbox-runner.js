@@ -294,7 +294,13 @@ class SandboxRunner {
   }
 
   async inspectDocker(signal) {
-    const endpoint = this.dockerHost || await runCheckedDocker(this.spawnImpl, ["context", "inspect", "--format", "{{(index .Endpoints \\"docker\\").Host}}"], { timeoutMs: 10000, signal });
+    let endpoint = this.dockerHost;
+    if (!endpoint) {
+      const rawContext = await runCheckedDocker(this.spawnImpl, ["context", "inspect"], { timeoutMs: 10000, signal });
+      let contexts;
+      try { contexts = JSON.parse(rawContext); } catch { throw new Error("Docker returned an invalid context description."); }
+      endpoint = Array.isArray(contexts) ? contexts[0]?.Endpoints?.docker?.Host : null;
+    }
     if (!validateLocalDockerEndpoint(endpoint)) {
       throw new Error("LocalCoder application isolation requires a local Docker endpoint (Unix socket, Windows named pipe, or loopback TCP). Remote Docker contexts are not supported.");
     }
