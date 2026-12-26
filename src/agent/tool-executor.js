@@ -400,7 +400,7 @@ class ToolExecutor {
       await this.requestCommandApproval(command, "sandbox-execution", { program: args.program, args: applicationArgs, timeoutMs });
       result = await this.sandboxRunner.run({
         root: this.root, program: args.program, args: applicationArgs,
-        inputSequence: args.inputSequence, timeoutMs, signal: this.signal
+        inputSequence: args.inputSequence, proposedFiles: this.proposal?.changes || [], timeoutMs, signal: this.signal
       });
       if (this.taskState) this.taskState.testResults.push(result);
     } else if (name === "propose_edits") {
