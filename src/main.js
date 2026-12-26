@@ -61,11 +61,26 @@ async function approveAgentCommand(request) {
     if (request.hasPostHook) scriptLines.push("post" + request.script + ": " + String(request.postScriptBody || "").slice(0, 500));
   }
   const scriptDetail = scriptLines.length ? "\n" + scriptLines.join("\n").slice(0, 2200) : "";
+  const sandboxInput = request?.purpose === "sandbox-execution" ? (request.inputSequence || []) : [];
+  const sandboxInputBytes = sandboxInput.reduce((sum,item) => sum + Buffer.byteLength(String(item?.text || ""), "utf8"), 0);
+  const sandboxDetail = request?.purpose === "sandbox-execution" ? [
+    "Executable: " + String(request.program || ""),
+    "Arguments: " + JSON.stringify(Array.isArray(request.args) ? request.args : []),
+    "Timeout: " + String(request.timeoutMs) + " ms",
+    "Pinned image: " + String(request.image || ""),
+    "Snapshot SHA-256: " + String(request.snapshot?.digest || "unavailable"),
+    "Snapshot: " + String(request.snapshot?.files ?? "?") + " files, " + String(request.snapshot?.bytes ?? "?") + " bytes",
+    "Staged files: " + JSON.stringify(Array.isArray(request.snapshot?.proposedFiles) ? request.snapshot.proposedFiles : []),
+    "Stdin: " + sandboxInput.length + " step(s), " + sandboxInputBytes + " UTF-8 bytes; " + JSON.stringify(sandboxInput.map(item => ({ delayMs: item.delayMs, text: String(item.text || "").slice(0, 120) }))).slice(0, 1400),
+    "Approval is bound to the exact snapshot digest and scenario."
+  ].join("\n") : "";
   const answer = await dialog.showMessageBox(mainWindow, {
     type: "warning", buttons: ["Cancel", "Run this command"], defaultId: 0, cancelId: 0,
     title: "Approve " + purpose + "?",
     message: "Allow LocalCoder to run " + command + "?",
-    detail: request?.purpose === "sandbox-execution" ? "This runs in a local Linux Docker container, not as a host process. It uses a pre-pulled digest-pinned image, a sanitized read-only snapshot of the selected workspace, no network, no added Linux capabilities, no-new-privileges, a non-root UID, and bounded CPU/memory/processes/time/stdin/output. No image is downloaded. The container cannot write to the selected workspace. Docker itself is a trusted host service and container isolation is not a virtual machine. Approval applies only to this scenario." : "This command runs with the permissions of your current operating-system account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
+    detail: request?.purpose === "sandbox-execution" ?
+      "This executes inside a local Linux Docker container, not as a host process. It uses the exact pre-pulled digest-pinned image and immutable sanitized workspace snapshot, with network disabled, non-root execution, dropped capabilities, no-new-privileges and bounded resources. Filename-based secret exclusions are best-effort, not a guarantee. Docker is a trusted host service; containers are not VMs. This approval applies only to this exact snapshot and scenario.\\n\\n" + sandboxDetail :
+      "This command runs with the permissions of your current operating-system account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
   });
   return answer.response === 1;
 }
