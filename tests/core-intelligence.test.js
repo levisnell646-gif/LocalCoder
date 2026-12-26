@@ -407,6 +407,48 @@ test("runtime lists resumable tasks only for their original workspace", async ()
 });
 
 
+test("runtime resume rejects legacy and mismatched provider identities before inference", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-resume-identity-root-"));
+  const storage = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-resume-identity-store-"));
+  try {
+    const identity = { provider: "ollama", baseUrl: "http://127.0.0.1:11434", model: "qwen3:4b" };
+    let modelCalls = 0;
+    const modelAdapter = {
+      providerIdentity: identity,
+      async respond() {
+        modelCalls += 1;
+        return {
+          type: "final",
+          summary: "Unexpected inference for an incompatible checkpoint.",
+          acceptanceEvidence: []
+        };
+      }
+    };
+    const store = new TaskStore(storage);
+    const cases = [
+      { label: "legacy checkpoint", providerIdentity: undefined, expected: /no verified model-provider identity/ },
+      { label: "mismatched model", providerIdentity: { ...identity, model: "another-model" }, expected: /different model/ },
+      { label: "mismatched endpoint", providerIdentity: { ...identity, baseUrl: "http://127.0.0.1:8080" }, expected: /different baseUrl/ }
+    ];
+    for (const entry of cases) {
+      const task = new TaskState(objective());
+      task.conversation = [{ role: "user", content: "Resume only with the original provider." }];
+      task.transition("investigating");
+      const snapshot = { ...task.snapshot(), workspaceRoot: path.resolve(root) };
+      if (entry.providerIdentity) snapshot.providerIdentity = entry.providerIdentity;
+      await store.save(snapshot);
+      const runtime = new (require("../src/agent/agent-runtime").AgentRuntime)({
+        root, taskDirectory: storage, modelAdapter
+      });
+      await assert.rejects(runtime.resume(task.id), entry.expected, entry.label);
+    }
+    assert.equal(modelCalls, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(storage, { recursive: true, force: true });
+  }
+});
+
 test("find_references returns bounded textual matches with source locations", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-references-"));
   try {
@@ -457,6 +499,7 @@ test("runtime resumes a saved task conversation and keeps its workspace binding"
     const saved = await store.load(task.id);
     assert.equal(saved.workspaceRoot, path.resolve(root));
     assert.equal(saved.status, "partially_completed");
+    assert.deepEqual(saved.providerIdentity, providerIdentity);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(storage, { recursive: true, force: true });

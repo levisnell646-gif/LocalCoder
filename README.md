@@ -53,10 +53,16 @@ With LocalAI already installed and running on the same computer (default port 80
 \`\`\`powershell
 $env:LOCALCODER_PROVIDER = "localai"
 $env:LOCALCODER_BASE_URL = "http://127.0.0.1:8080"
-npm start
+npm.cmd start
 \`\`\`
 
-Use the model identifier reported by LocalAI in LocalCoder's model selector. To return to the default Ollama runtime, remove those environment variables or set `LOCALCODER_PROVIDER = "ollama"`.
+Use the model identifier reported by LocalAI in LocalCoder's model selector. In PowerShell, return to Ollama and remove any LocalAI endpoint override with:
+```powershell
+$env:LOCALCODER_PROVIDER = "ollama"
+Remove-Item Env:LOCALCODER_BASE_URL -ErrorAction SilentlyContinue
+npm.cmd start
+```
+When launching LocalCoder from PowerShell, use `npm.cmd start`. The provider and endpoint override must both be cleared/reset; changing the provider alone does not discard a previously set base URL.
 
 Both providers are restricted to loopback HTTP(S) URLs. `LOCALCODER_BASE_URL` may override the provider's default port, but cannot point to another computer, a public host, or a URL containing credentials, a path, query or fragment. LocalCoder does not automatically switch providers when the configured runtime is unavailable.
 
