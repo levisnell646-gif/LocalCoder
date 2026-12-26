@@ -85,7 +85,77 @@ async function makeDirectoriesReadOnly(directory) {
   await fs.chmod(directory, 0o555);
 }
 
-async function createSanitizedSnapshot(root, destination, limits = LIMITS) {
+function validateProposedPath(relativePath) {
+  if (typeof relativePath !== "string" || !relativePath.trim() || relativePath.length > 1024 ||
+      relativePath.includes("\\0") || path.posix.isAbsolute(relativePath) || path.win32.isAbsolute(relativePath)) {
+    throw new Error("Proposed application paths must be non-empty relative paths.");
+  }
+  const segments = relativePath.replace(/\\\\/g, "/").split("/");
+  if (segments.some(segment => !segment || segment === "." || segment === ".." ||
+      segment.startsWith(".") || EXCLUDED_DIRECTORIES.has(segment.toLowerCase()) ||
+      SECRET_NAME.test(segment) || SECRET_EXTENSION.test(segment) || EXCLUDED_FILES.has(segment.toLowerCase()))) {
+    throw new Error("Proposed application path contains a hidden, sensitive or unsafe path segment.");
+  }
+  return segments;
+}
+
+async function applyProposedFiles(destination, proposedFiles) {
+  if (proposedFiles === undefined) return [];
+  if (!Array.isArray(proposedFiles) || proposedFiles.length > 8) {
+    throw new Error("At most eight staged application files can be included in one sandbox scenario.");
+  }
+  let totalBytes = 0;
+  const applied = [];
+  for (const change of proposedFiles) {
+    if (!change || typeof change !== "object" || typeof change.content !== "string") {
+      throw new Error("Each staged application file needs a relative path and text content.");
+    }
+    const segments = validateProposedPath(change.path);
+    const bytes = Buffer.byteLength(change.content, "utf8");
+    totalBytes += bytes;
+    if (bytes > 120000 || totalBytes > 480000) throw new Error("Staged application content exceeds its bounded snapshot limit.");
+    const target = path.resolve(destination, ...segments);
+    if (!isInside(destination, target)) throw new Error("Staged application path escaped the container snapshot.");
+    let parent = destination;
+    for (const segment of segments.slice(0, -1)) {
+      parent = path.join(parent, segment);
+      try {
+        const info = await fs.lstat(parent);
+        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Staged application parent is not a regular directory.");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        await fs.mkdir(parent, { mode: 0o700 });
+      }
+    }
+    let exists = false;
+    try {
+      const info = await fs.lstat(target);
+      if (!info.isFile() || info.isSymbolicLink()) throw new Error("Staged application target is not a regular file.");
+      exists = true;
+    } catch (error) { if (error.code !== "ENOENT") throw error; }
+    if (exists) {
+      await fs.chmod(target, 0o600);
+      await fs.writeFile(target, change.content, { flag: "w", mode: 0o444 });
+      await fs.chmod(target, 0o444);
+    } else {
+      await fs.writeFile(target, change.content, { flag: "wx", mode: 0o444 });
+    }
+    applied.push(change.path);
+  }
+  return applied;
+}
+
+async function makeDirectoriesWritable(directory) {
+  let entries = [];
+  try { entries = await fs.readdir(directory, { withFileTypes: true }); }
+  catch (error) { if (error.code === "ENOENT") return; throw error; }
+  for (const entry of entries) {
+    if (entry.isDirectory()) await makeDirectoriesWritable(path.join(directory, entry.name));
+  }
+  await fs.chmod(directory, 0o700);
+}
+
+async function createSanitizedSnapshot(root, destination, limits = LIMITS, proposedFiles = []) {
   const realRoot = await fs.realpath(root);
   if (!(await fs.stat(realRoot)).isDirectory()) throw new Error("The selected application workspace must be a directory.");
   const summary = { files: 0, bytes: 0, skippedSymlinks: 0, skippedSensitive: 0, skippedSpecial: 0 };
@@ -132,8 +202,9 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS) {
       } finally { await handle.close(); }
     }
   }
+  const stagedFiles = await applyProposedFiles(destination, proposedFiles);
   await makeDirectoriesReadOnly(destination);
-  return { root: destination, ...summary };
+  return { root: destination, ...summary, proposedFiles: stagedFiles };
 }
 
 function captureProcess(spawnImpl, program, args, options = {}) {
@@ -330,7 +401,7 @@ class SandboxRunner {
     });
   }
 
-  async run({ root, program, args = [], inputSequence, timeoutMs = 30000, signal } = {}) {
+  async run({ root, program, args = [], inputSequence, proposedFiles = [], timeoutMs = 30000, signal } = {}) {
     if (signal?.aborted) throw new Error("Application execution was cancelled before start.");
     if (!root) throw new Error("A selected application workspace is required.");
     if (typeof program !== "string" || !PROGRAM_NAME.test(program) || program.startsWith("-")) {
@@ -353,7 +424,7 @@ class SandboxRunner {
     const snapshotPath = path.join(temporaryRoot, "workspace");
     const cidfile = path.join(temporaryRoot, "container-id");
     try {
-      const snapshot = await createSanitizedSnapshot(root, snapshotPath, this.limits);
+      const snapshot = await createSanitizedSnapshot(root, snapshotPath, this.limits, proposedFiles);
       const containerName = "localcoder-" + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
       const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program, args });
       const started = Date.now();
@@ -370,10 +441,10 @@ class SandboxRunner {
         image, snapshot
       };
     } finally {
-      await fs.chmod(snapshotPath, 0o700).catch(() => {});
+      await makeDirectoriesWritable(snapshotPath).catch(() => {});
       await fs.rm(temporaryRoot, { recursive: true, force: true }).catch(() => {});
     }
   }
 }
 
-module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, normalizeInputSequence, createSanitizedSnapshot, buildDockerRunArgs, captureProcess };
+module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, normalizeInputSequence, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess };
