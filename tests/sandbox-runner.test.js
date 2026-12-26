@@ -19,8 +19,9 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
   let runningContainer = null;
   let receivedInput = "";
   const spawnImpl = (program, args, options = {}) => {
-    const normalizedArgs = args[0] === "--host" ? args.slice(2) : [...args];
-    calls.push({ program, args: normalizedArgs, rawArgs: [...args], env: options.env });
+    const rawArgs = [...args];
+    if (args[0] === "--host") args = args.slice(2);
+    calls.push({ program, args: [...args], rawArgs, env: options.env });
     const child = new EventEmitter();
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
