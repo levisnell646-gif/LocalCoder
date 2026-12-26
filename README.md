@@ -24,8 +24,8 @@ A local-first desktop coding agent built around locally hosted language models.
 
 - Node.js 20 or newer
 - npm
-- Ollama installed locally
-- A coding model downloaded in Ollama
+- Ollama or LocalAI installed locally (Ollama is the default)
+- A coding model downloaded/configured in the selected local runtime
 
 ## Run
 
@@ -43,6 +43,24 @@ Model size is only an example. Choose a model and quantization that fit the comp
 npm test
 npm run check
 \`\`\`
+
+## Optional LocalAI runtime
+
+LocalCoder defaults to Ollama at `http://127.0.0.1:11434`. LocalAI can be selected without replacing the Ollama client because LocalAI provides compatible `/api/chat` and `/api/tags` endpoints. LocalCoder uses this compatibility API for chat and structured JSON output.
+
+With LocalAI already installed and running on the same computer (default port 8080), start LocalCoder from PowerShell with:
+
+\`\`\`powershell
+$env:LOCALCODER_PROVIDER = "localai"
+$env:LOCALCODER_BASE_URL = "http://127.0.0.1:8080"
+npm start
+\`\`\`
+
+Use the model identifier reported by LocalAI in LocalCoder's model selector. To return to the default Ollama runtime, remove those environment variables or set `LOCALCODER_PROVIDER = "ollama"`.
+
+Both providers are restricted to loopback HTTP(S) URLs. `LOCALCODER_BASE_URL` may override the provider's default port, but cannot point to another computer, a public host, or a URL containing credentials, a path, query or fragment. LocalCoder does not automatically switch providers when the configured runtime is unavailable.
+
+This first integration deliberately uses LocalAI's Ollama-compatible API. Native OpenAI function-tool round trips and visible streamed token events are separate follow-up work; they are not claimed by this compatibility adapter. LocalCoder's current agent protocol continues to validate its own structured tool-decision envelope. LocalAI authentication is not yet supported by this adapter.
 
 ## Live Ollama agent benchmark
 
@@ -76,4 +94,4 @@ This is a substantial working foundation, not production-grade autonomous coding
 
 ## Privacy and safety
 
-Inference is sent to the local Ollama loopback endpoint. No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and any additional folders explicitly authorized in Folder Access. Supported files in an authorized folder may be read and indexed by the local Ollama model. Changes to those folders are staged as proposals and still require your approval. Revoking a grant blocks subsequent tool access and prevents pending proposals for that folder from being applied. The agent does not receive an interactive shell or accept arbitrary command strings. It can run fixed allowlisted test/diagnostic commands or a named npm script already declared in the selected project's `package.json`, only when command execution is enabled. Each execution requires a separate native confirmation. Npm scripts, their lifecycle hooks, tests and builds may execute arbitrary project code with the current user's permissions and may access files or networks. Dependency installation is a separate, fixed \`npm install\` operation that requires an explicit native confirmation; npm packages may run lifecycle scripts with the current user's permissions. LocalCoder does not request administrator access. Review a project's package metadata and scripts before approving installation or test execution. Proposed file changes require human approval. Proposal validation excludes common secret files and symlinks from its disposable copy, but the process is not OS-sandboxed and retains the current user's permissions.
+Inference is sent to the configured local Ollama-compatible loopback endpoint (Ollama by default, or LocalAI when explicitly selected). No paid model API is required. The agent's filesystem tools are restricted to the selected workspace and any additional folders explicitly authorized in Folder Access. Supported files in an authorized folder may be read and indexed by the local Ollama model. Changes to those folders are staged as proposals and still require your approval. Revoking a grant blocks subsequent tool access and prevents pending proposals for that folder from being applied. The agent does not receive an interactive shell or accept arbitrary command strings. It can run fixed allowlisted test/diagnostic commands or a named npm script already declared in the selected project's `package.json`, only when command execution is enabled. Each execution requires a separate native confirmation. Npm scripts, their lifecycle hooks, tests and builds may execute arbitrary project code with the current user's permissions and may access files or networks. Dependency installation is a separate, fixed \`npm install\` operation that requires an explicit native confirmation; npm packages may run lifecycle scripts with the current user's permissions. LocalCoder does not request administrator access. Review a project's package metadata and scripts before approving installation or test execution. Proposed file changes require human approval. Proposal validation excludes common secret files and symlinks from its disposable copy, but the process is not OS-sandboxed and retains the current user's permissions.

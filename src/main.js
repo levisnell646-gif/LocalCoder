@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
 const { AgentEngine } = require("./agent/agent-engine");
 const { AgentRuntime } = require("./agent/agent-runtime");
+const { getModelProviderConfig } = require("./agent/model-provider");
 const { TaskStore } = require("./agent/task-store");
 const { runNpmInstall } = require("./permissions/dependency-installer");
 const { FolderPermissionStore, pathsOverlap, resolveCanonicalPath, assertWorkspaceDoesNotOverlapGrants } = require("./permissions/folder-permissions");
@@ -119,17 +120,21 @@ ipcMain.handle("workspace:read", async (_event, relativePath) => {
 });
 
 ipcMain.handle("ollama:status", async () => {
+  let config;
+  try { config = getModelProviderConfig(); }
+  catch (error) { return { connected: false, models: [], provider: "unknown", displayName: "Local model runtime", error: error.message }; }
   try {
-    const response = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(2500) });
-    if (!response.ok) throw new Error("Ollama returned " + response.status);
+    const response = await fetch(config.baseUrl + "/api/tags", { signal: AbortSignal.timeout(2500) });
+    if (!response.ok) throw new Error(config.displayName + " returned " + response.status);
     const data = await response.json();
-    return { connected: true, models: (data.models || []).map(model => model.name) };
-  } catch (error) { return { connected: false, models: [], error: error.message }; }
+    return { connected: true, models: (data.models || []).map(model => model.name).filter(name => typeof name === "string"), provider: config.provider, displayName: config.displayName };
+  } catch (error) { return { connected: false, models: [], provider: config.provider, displayName: config.displayName, error: error.message }; }
 });
 
 ipcMain.handle("ollama:chat", async (_event, payload) => {
   if (!payload || typeof payload.model !== "string" || typeof payload.message !== "string") throw new Error("A model and message are required.");
-  const response = await fetch("http://127.0.0.1:11434/api/chat", {
+  const providerConfig = getModelProviderConfig();
+  const response = await fetch(providerConfig.baseUrl + "/api/chat", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ model: payload.model, stream: false, messages: [{ role: "user", content: payload.message }] }),
     signal: AbortSignal.timeout(120000)

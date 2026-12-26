@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
 const { validateRelativePath, assertParentInside } = require("./agent-engine");
 const { createObjectiveDraft } = require("./objective-engine");
-const { OllamaModel } = require("./ollama-model");
+const { createModelProvider } = require("./model-provider");
 const { ToolExecutor } = require("./tool-executor");
 const { AgentOrchestrator } = require("./orchestrator");
 const { TaskStore } = require("./task-store");
@@ -14,7 +14,7 @@ class AgentRuntime {
   constructor({ root, model, taskDirectory, allowTests = false, allowNetwork = false, modelAdapter, proposalEngine, authorizedRoots = [], authorizedRootsProvider = null, commandApprovalProvider = null, networkApprovalProvider = null } = {}) {
     if (!root) throw new Error("Choose a workspace before starting an agent task.");
     this.root = root;
-    this.model = modelAdapter || new OllamaModel({ model });
+    this.model = modelAdapter || createModelProvider({ model });
     this.taskStore = taskDirectory ? new TaskStore(path.resolve(taskDirectory)) : null;
     this.allowTests = allowTests === true;
     this.allowNetwork = allowNetwork === true;

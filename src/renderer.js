@@ -60,11 +60,12 @@ async function resumeAgent() {
 }
 
 async function refreshRuntime() {
-  $("runtime-label").textContent = "Checking Ollama…";
+  $("runtime-label").textContent = "Checking local model runtime…";
   const status = await window.localcoder.ollamaStatus();
+  const providerName = status.displayName || "Local model runtime";
   $("runtime-dot").classList.toggle("online", status.connected);
-  $("runtime-label").textContent = status.connected ? "Ollama connected" : "Ollama not running";
-  $("runtime-detail").textContent = status.connected ? status.models.length + " local model(s) available" : "Start Ollama to connect";
+  $("runtime-label").textContent = status.connected ? providerName + " connected" : providerName + " not running";
+  $("runtime-detail").textContent = status.connected ? status.models.length + " local model(s) available" : (status.error || ("Start " + providerName + " to connect"));
   const select = $("model-select");
   select.replaceChildren();
   const models = status.models.length ? status.models : [""];
