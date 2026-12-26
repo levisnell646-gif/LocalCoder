@@ -212,6 +212,23 @@ test("staged proposal paths reject traversal, hidden configuration and secret pa
   assert.deepEqual(validateProposedPath("src/new-file.js"), ["src", "new-file.js"]);
 });
 
+test("application expected-behavior assertions are bounded and deterministic", () => {
+  const checks = normalizeAssertions([
+    { type: "exit_code", value: 0 },
+    { type: "stdout_contains", value: "ready" },
+    { type: "stderr_equals", value: "" }
+  ]);
+  const evaluated = evaluateAssertions(checks, {
+    exitCode: 0, stdout: "ready\n", stderr: "", stdoutTruncated: false, stderrTruncated: false
+  });
+  assert.equal(evaluated.acceptanceVerified, true);
+  assert.equal(evaluated.assertionResults.length, 3);
+  assert.throws(() => normalizeAssertions([{ type: "exec", value: 0 }]), /Invalid application assertion/);
+  assert.throws(() => normalizeAssertions([{ type: "stdout_equals", value: "x".repeat(8193) }]), /NUL-free string/);
+  assert.equal(evaluateAssertions([], { exitCode: 0, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false }).acceptanceVerified, false);
+  assert.equal(evaluateAssertions(checks, { exitCode: 0, stdout: "ready\n", stderr: "", stdoutTruncated: true, stderrTruncated: false }).acceptanceVerified, false);
+});
+
 test("input sequences are ordered, bounded and preserve text literally", () => {
   assert.deepEqual(normalizeInputSequence([{ delayMs: 0, text: "first\n" }, { delayMs: 10, text: "second\n" }], 1000), [
     { delayMs: 0, text: "first\n" }, { delayMs: 10, text: "second\n" }
@@ -285,23 +302,36 @@ test("snapshot rejects directory-heavy workspaces before creating an unbounded t
   }
 });
 
-test("runner executes through the verified local Docker image and passes bounded stdin", async () => {
+test("runner requires expected behavior assertions in addition to process success", async () => {
   const root = await makeWorkspace();
   const docker = fakeDocker();
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    const assertions = [
+      { type: "exit_code", value: 0 },
+      { type: "stdout_contains", value: "app stdout\n" },
+      { type: "stderr_contains", value: "app stderr\n" }
+    ];
     const result = await runner.run({
       root, program: "node", args: ["src/app.js"],
       inputSequence: [{ delayMs: 0, text: "name\n" }, { delayMs: 0, text: "quit\n" }],
+      assertions,
       proposedFiles: [{ path: "src/new-feature.js", content: "module.exports = 42;\n" }],
       timeoutMs: 30000,
-      approve: async () => true
+      approve: async details => {
+        assert.deepEqual(details.assertions, assertions);
+        assert.equal(typeof details.assertionDigest, "string");
+        return true;
+      }
     });
     assert.equal(result.sandboxed, true);
     assert.equal(result.isolation, "docker-linux-container");
     assert.equal(result.networkDisabled, true);
     assert.equal(result.workspaceReadOnly, true);
     assert.equal(result.exitCode, 0);
+    assert.equal(result.processSucceeded, true);
+    assert.equal(result.acceptanceVerified, true);
+    assert.equal(result.assertionResults.length, 3);
     assert.equal(result.passed, true);
     assert.equal(result.stdout, "app stdout\n");
     assert.equal(result.stderr, "app stderr\n");
@@ -312,6 +342,20 @@ test("runner executes through the verified local Docker image and passes bounded
     const runArgs = docker.calls.find(item => item.args[0] === "run").args;
     assert.ok(runArgs.includes("--pull=never"));
     assert.ok(runArgs.includes("--network=none"));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("a zero exit without behavior assertions is not application acceptance", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker();
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    const result = await runner.run({ root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => true });
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.processSucceeded, true);
+    assert.equal(result.acceptanceVerified, false);
+    assert.equal(result.passed, false);
+    assert.match(result.acceptanceFailure, /process exit status alone/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -376,7 +420,7 @@ test("runner timeout stops only its own named container and reports no pass", as
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("run_application is gated by native approval and passes scenario data to the sandbox", async () => {
+test("run_application is gated by native approval and passes behavior assertions to the sandbox", async () => {
   const root = await makeWorkspace();
   let approval;
   let invoked = false;
@@ -389,9 +433,10 @@ test("run_application is gated by native approval and passes scenario data to th
       assert.equal(options.program, "node");
       assert.deepEqual(options.args, ["src/app.js"]);
       assert.deepEqual(options.proposedFiles, [{ path: "src/new.js", content: "module.exports = 1;" }]);
+      assert.deepEqual(options.assertions, [{ type: "stdout_contains", value: "ok" }]);
       assert.equal(typeof options.approve, "function");
       await options.approve({ image: IMAGE, program: "node", args: ["src/app.js"], timeoutMs: 5000,
-        inputSequence: [{ delayMs: 0, text: "go" }],
+        inputSequence: [{ delayMs: 0, text: "go" }], assertions: options.assertions, assertionDigest: "e".repeat(64),
         snapshot: { digest: "f".repeat(64), files: 1, bytes: 10, proposedFiles: ["src/new.js"], manifest: [] } });
       return { sandboxed: true, exitCode: 0, passed: true, stdout: "ok" };
     }
@@ -404,17 +449,29 @@ test("run_application is gated by native approval and passes scenario data to th
     });
     executor.proposal = { summary: "Stage application source", changes: [{ path: "src/new.js", content: "module.exports = 1;" }] };
     const result = await executor.execute("run_application", {
-      program: "node", args: ["src/app.js"], inputSequence: [{ delayMs: 0, text: "go\n" }], timeoutMs: 5000
+      program: "node", args: ["src/app.js"], inputSequence: [{ delayMs: 0, text: "go\n" }],
+      assertions: [{ type: "stdout_contains", value: "ok" }], timeoutMs: 5000
     });
     assert.equal(invoked, true);
     assert.equal(approval.purpose, "sandbox-execution");
     assert.equal(approval.snapshot.digest, "f".repeat(64));
+    assert.equal(approval.assertionDigest, "e".repeat(64));
+    assert.deepEqual(approval.assertions, [{ type: "stdout_contains", value: "ok" }]);
     assert.deepEqual(approval.args, ["src/app.js"]);
     assert.equal(result.sandboxed, true);
     assert.equal(state.testResults.length, 1);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
-
+test("run_application rejects actual NUL bytes in process arguments before invocation", async () => {
+  const root = await makeWorkspace();
+  let invoked = false;
+  try {
+    const executor = new ToolExecutor({ root, commandApproval: async () => true,
+      sandboxRunner: { image: IMAGE, async run() { invoked = true; return {}; } } });
+    await assert.rejects(executor.execute("run_application", { program: "node", args: ["bad\0argument"] }), /Application arguments/);
+    assert.equal(invoked, false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 test("run_application rejects truthy non-function approval values", async () => {
   const root = await makeWorkspace();
   let invoked = false;
