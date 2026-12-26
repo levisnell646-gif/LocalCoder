@@ -142,6 +142,12 @@ async function analyzeComplexObjective(model, draft, clauses, signal) {
         return;
       } catch (error) { failure = error.message; }
     }
+    // Recover from malformed multi-item output by isolating each instruction.
+    // Single-item calls retain the same retry limit and overall deadline.
+    if (allowSplit && batch.length > 1 && failure === "Return exactly the listed ids, once each.") {
+      for (const entry of batch) await analyzeBatch([entry], false);
+      return;
+    }
     throw new Error("Complex instruction analysis rejected: " + failure);
   }
   for (let i = 0; i < numbered.length; i += BATCH_SIZE) {
