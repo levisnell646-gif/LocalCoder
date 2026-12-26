@@ -166,6 +166,7 @@ test("runner executes through the verified local Docker image and passes bounded
     const result = await runner.run({
       root, program: "node", args: ["src/app.js"],
       inputSequence: [{ delayMs: 0, text: "name\n" }, { delayMs: 0, text: "quit\n" }],
+      proposedFiles: [{ path: "src/new-feature.js", content: "module.exports = 42;\n" }],
       timeoutMs: 30000
     });
     assert.equal(result.sandboxed, true);
@@ -177,6 +178,8 @@ test("runner executes through the verified local Docker image and passes bounded
     assert.equal(result.stdout, "app stdout\n");
     assert.equal(result.stderr, "app stderr\n");
     assert.equal(docker.readInput(), "name\nquit\n");
+    assert.deepEqual(result.snapshot.proposedFiles, ["src/new-feature.js"]);
+    await assert.rejects(fs.access(path.join(root, "src", "new-feature.js")));
     assert.equal(docker.calls.filter(item => item.args[0] === "run").length, 1);
     const runArgs = docker.calls.find(item => item.args[0] === "run").args;
     assert.ok(runArgs.includes("--pull=never"));
@@ -230,6 +233,7 @@ test("run_application is gated by native approval and passes scenario data to th
       assert.equal(options.root, root);
       assert.equal(options.program, "node");
       assert.deepEqual(options.args, ["src/app.js"]);
+      assert.deepEqual(options.proposedFiles, [{ path: "src/new.js", content: "module.exports = 1;" }]);
       return { sandboxed: true, exitCode: 0, passed: true, stdout: "ok" };
     }
   };
@@ -239,6 +243,7 @@ test("run_application is gated by native approval and passes scenario data to th
       commandApproval: async request => { approval = request; return true; },
       sandboxRunner
     });
+    executor.proposal = { summary: "Stage application source", changes: [{ path: "src/new.js", content: "module.exports = 1;" }] };
     const result = await executor.execute("run_application", {
       program: "node", args: ["src/app.js"], inputSequence: [{ delayMs: 0, text: "go\n" }], timeoutMs: 5000
     });
