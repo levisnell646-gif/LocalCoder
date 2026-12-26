@@ -162,7 +162,14 @@ async function makeDirectoriesWritable(directory) {
   await fs.chmod(directory, 0o700);
 }
 
-async function createSanitizedSnapshot(root, destination, limits = LIMITS, proposedFiles = []) {
+function throwIfAborted(signal) {
+  if (!signal?.aborted) return;
+  const reason = signal.reason;
+  throw reason instanceof Error ? reason : new Error("Application snapshot was cancelled.");
+}
+
+async function createSanitizedSnapshot(root, destination, limits = LIMITS, proposedFiles = [], signal) {
+  throwIfAborted(signal);
   const realRoot = await fs.realpath(root);
   if (!(await fs.stat(realRoot)).isDirectory()) throw new Error("The selected application workspace must be a directory.");
   const summary = { files: 0, directories: 0, bytes: 0, skippedSymlinks: 0, skippedSensitive: 0, skippedSpecial: 0 };
@@ -170,11 +177,13 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
   await fs.mkdir(destination, { recursive: true, mode: 0o700 });
 
   while (pending.length) {
+    throwIfAborted(signal);
     const current = pending.pop();
     const currentReal = await fs.realpath(current.source);
     if (!isInside(realRoot, currentReal)) throw new Error("Snapshot traversal escaped the selected workspace.");
     const entries = await fs.readdir(currentReal, { withFileTypes: true });
     for (const entry of entries) {
+      throwIfAborted(signal);
       const name = entry.name;
       if (!name || name === "." || name === "..") continue;
       if (name.startsWith(".") && ![".env.example", ".next"].includes(name.toLowerCase())) { summary.skippedSensitive += 1; continue; }
@@ -203,7 +212,9 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
       try {
         const opened = await handle.stat();
         if (!opened.isFile() || opened.size > limits.maxFileBytes) throw new Error("Snapshot encountered an invalid or oversized file: " + name);
+        throwIfAborted(signal);
         const bytes = await handle.readFile();
+        throwIfAborted(signal);
         if (summary.bytes + bytes.length > limits.maxSnapshotBytes) throw new Error("Application snapshot exceeds its total-size limit.");
         await fs.writeFile(target, bytes, { flag: "wx", mode: opened.mode & 0o111 ? 0o555 : 0o444 });
         summary.files += 1;
@@ -447,7 +458,7 @@ class SandboxRunner {
     const snapshotPath = path.join(temporaryRoot, "workspace");
     const cidfile = path.join(temporaryRoot, "container-id");
     try {
-      const snapshot = await createSanitizedSnapshot(root, snapshotPath, this.limits, proposedFiles);
+      const snapshot = await createSanitizedSnapshot(root, snapshotPath, this.limits, proposedFiles, signal);
       const containerName = "localcoder-" + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
       const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program, args });
       const started = Date.now();
