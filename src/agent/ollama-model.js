@@ -17,21 +17,37 @@ const objectiveSchema = {
 };
 class OllamaModel {
   constructor({ baseUrl = "http://127.0.0.1:11434", model, timeoutMs = 180000 } = {}) {
-    if (!model || typeof model !== "string") throw new Error("An Ollama model name is required.");
+    if (model !== null && model !== undefined && (typeof model !== "string" || !model.trim())) throw new Error("The model name must be a non-empty string when supplied.");
     const url = new URL(baseUrl);
     if (!["127.0.0.1", "localhost", "::1"].includes(url.hostname)) throw new Error("LocalCoder only supports a loopback Ollama endpoint.");
     this.baseUrl = url.origin;
-    this.model = model;
+    this.model = model || null;
     this.timeoutMs = timeoutMs;
   }
 
-  async chat(messages, { signal, format = "json", think } = {}) {
+  async listModels({ signal, timeoutMs = 2500 } = {}) {
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const response = await fetch(this.baseUrl + "/api/tags", {
+      method: "GET",
+      redirect: "error",
+      signal: requestSignal
+    });
+    if (!response.ok) throw new Error("Local model server returned " + response.status + " while listing models.");
+    const payload = await response.json();
+    if (!Array.isArray(payload.models)) throw new Error("Local model server returned an invalid model list.");
+    return payload.models.map(item => item?.name).filter(name => typeof name === "string" && name.trim());
+  }
+
+  async chat(messages, { signal, format = "json", think, options = { temperature: 0.1 } } = {}) {
+    if (!this.model) throw new Error("A model name is required for chat.");
     const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
     const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     const response = await fetch(this.baseUrl + "/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model: this.model, stream: false, format, ...(think === undefined ? {} : { think }), messages, options: { temperature: 0.1 } }),
+      body: JSON.stringify({ model: this.model, stream: false, ...(format === null ? {} : { format }), ...(think === undefined ? {} : { think }), messages, ...(options === null ? {} : { options }) }),
+      redirect: "error",
       signal: requestSignal
     });
     if (!response.ok) throw new Error("Ollama request failed: " + response.status);

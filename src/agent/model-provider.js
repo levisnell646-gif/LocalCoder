@@ -19,26 +19,29 @@ function normalizeLoopbackBaseUrl(value) {
 
 function getModelProviderConfig(env = process.env) {
   const provider = String(env.LOCALCODER_PROVIDER || "ollama").trim().toLowerCase();
-  const definition = PROVIDERS[provider];
-  if (!definition) {
+  if (!Object.hasOwn(PROVIDERS, provider)) {
     throw new Error("Unsupported local model provider: " + provider + ". Choose ollama or localai.");
   }
+  const definition = PROVIDERS[provider];
   const baseUrl = normalizeLoopbackBaseUrl(env.LOCALCODER_BASE_URL || definition.baseUrl);
   return { provider, displayName: definition.displayName, baseUrl };
 }
 
 function createModelProvider({ provider, baseUrl, model, timeoutMs } = {}) {
-  const env = {
-    ...process.env,
-    ...(provider === undefined ? {} : { LOCALCODER_PROVIDER: provider }),
+  // Explicit provider selection must not inherit a stale endpoint override from another runtime.
+  const env = provider === undefined && baseUrl === undefined ? process.env : {
+    LOCALCODER_PROVIDER: provider || process.env.LOCALCODER_PROVIDER || "ollama",
     ...(baseUrl === undefined ? {} : { LOCALCODER_BASE_URL: baseUrl })
   };
   const config = getModelProviderConfig(env);
-  return new OllamaModel({
-    model,
+  const instance = new OllamaModel({
+    model: model || null,
     baseUrl: config.baseUrl,
     ...(timeoutMs === undefined ? {} : { timeoutMs })
   });
+  instance.providerIdentity = Object.freeze({ provider: config.provider, baseUrl: config.baseUrl, model: model || null });
+  instance.displayName = config.displayName;
+  return instance;
 }
 
 module.exports = { PROVIDERS, normalizeLoopbackBaseUrl, getModelProviderConfig, createModelProvider };

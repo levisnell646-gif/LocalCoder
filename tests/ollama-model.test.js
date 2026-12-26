@@ -74,3 +74,34 @@ test("objective analysis requests a structured schema and disables thinking for 
   assert.ok(opts.format.required.includes("canonicalObjective"));
   assert.ok(opts.format.required.includes("acceptanceCriteria"));
 });
+test("model listing uses the local tags endpoint and rejects redirects", async () => {
+  const previousFetch = global.fetch;
+  let request;
+  global.fetch = async (url, options) => {
+    request = { url: String(url), options };
+    return { ok: true, json: async () => ({ models: [{ name: "qwen3:4b" }, { name: "" }, {}] }) };
+  };
+  try {
+    const model = new OllamaModel({ model: null });
+    assert.deepEqual(await model.listModels(), ["qwen3:4b"]);
+    assert.equal(request.url, "http://127.0.0.1:11434/api/tags");
+    assert.equal(request.options.redirect, "error");
+  } finally { global.fetch = previousFetch; }
+});
+
+test("plain chat can omit structured output and inference options", async () => {
+  const previousFetch = global.fetch;
+  let request;
+  global.fetch = async (_url, options) => {
+    request = options;
+    return { ok: true, json: async () => ({ message: { content: "hello" } }) };
+  };
+  try {
+    const model = new OllamaModel({ model: "qwen3:4b" });
+    assert.equal(await model.chat([{ role: "user", content: "hello" }], { format: null, options: null }), "hello");
+    const body = JSON.parse(request.body);
+    assert.equal(Object.hasOwn(body, "format"), false);
+    assert.equal(Object.hasOwn(body, "options"), false);
+    assert.equal(request.redirect, "error");
+  } finally { global.fetch = previousFetch; }
+});
