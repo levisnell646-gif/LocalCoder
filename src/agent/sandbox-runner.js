@@ -17,7 +17,7 @@ const LIMITS = Object.freeze({
 });
 const EXCLUDED_DIRECTORIES = new Set([
   ".git", ".ssh", ".aws", ".gnupg", ".kube", ".config", ".docker",
-  ".next", "dist", "build", "coverage", "vendor", "target", "venv", ".venv"
+  "coverage", "venv", ".venv"
 ]);
 const EXCLUDED_FILES = new Set([
   ".npmrc", ".pypirc", ".netrc", "credentials", "credentials.json",
@@ -173,7 +173,7 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
     for (const entry of entries) {
       const name = entry.name;
       if (!name || name === "." || name === "..") continue;
-      if (name.startsWith(".") && name.toLowerCase() !== ".env.example") { summary.skippedSensitive += 1; continue; }
+      if (name.startsWith(".") && ![".env.example", ".next"].includes(name.toLowerCase())) { summary.skippedSensitive += 1; continue; }
       if (EXCLUDED_DIRECTORIES.has(name.toLowerCase())) { summary.skippedSensitive += 1; continue; }
       const source = path.join(currentReal, name);
       const target = path.join(current.target, name);
