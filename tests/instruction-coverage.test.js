@@ -62,7 +62,7 @@ test("repeated missing coverage fails closed after two calls", async () => {
   const model = new OllamaModel({model:"qwen3:4b"}); let calls=0;
   model.chat=async()=>{calls++;return '{"items":[]}';};
   await assert.rejects(model.analyzeObjective(createObjectiveDraft(request)), /analysis rejected/);
-  assert.equal(calls,2);
+  assert.equal(calls,4);
 });
 test("more than thirty clauses are rejected instead of silently truncated", async () => {
   const model = new OllamaModel({model:"qwen3:4b"});
@@ -176,4 +176,18 @@ test("circular instruction-text checks are rejected rather than accepted as outc
     items[0].check=check;
     assert.throws(()=>checkedClauseAnalysis(createObjectiveDraft(request),clauses,JSON.stringify({items})),/observable outcome check/);
   }
+});
+
+ test("duplicate batch identifiers recover through individual global ids", async () => {
+  const model = new OllamaModel({model:"qwen3:4b"});
+  const batches = [];
+  model.chat = async messages => {
+    const ids = JSON.parse(messages[1].content).instructions.map(entry => entry.id);
+    batches.push(ids);
+    return JSON.stringify({items:ids.map(id=>item(ids.length>1 ? ids[0] : id))});
+  };
+  const result = await model.analyzeObjective(createObjectiveDraft(request));
+  assert.deepEqual(batches,[[1,2,3,4],[1,2,3,4],[1],[2],[3],[4]]);
+  assert.equal(result.acceptanceCriteria.length,4);
+  assert.deepEqual(result.requirements,clauses);
 });
