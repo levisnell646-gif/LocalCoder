@@ -9,6 +9,7 @@ const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
 const { resolveAccessiblePath, listAccessibleRoots } = require("../permissions/folder-permissions");
 const { fetchPublicHttpsPage, searchPublicWeb, validatePublicUrl } = require("./public-web-reader");
+const { SandboxRunner } = require("./sandbox-runner");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
@@ -170,7 +171,7 @@ function validateJavaScriptProposal(filePath, content) {
 }
 
 class ToolExecutor {
-  constructor({ root, taskState, commandApproval = false, networkApproval = false, publicWebReader = fetchPublicHttpsPage, publicWebSearcher = searchPublicWeb, signal, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
+  constructor({ root, taskState, commandApproval = false, networkApproval = false, publicWebReader = fetchPublicHttpsPage, publicWebSearcher = searchPublicWeb, signal, authorizedRoots = [], authorizedRootsProvider = null, sandboxRunner = null } = {}) {
     if (!root) throw new Error("A workspace root is required.");
     this.root = root;
     this.taskState = taskState;
@@ -182,6 +183,7 @@ class ToolExecutor {
     this.authorizedRoots = Array.isArray(authorizedRoots) ? authorizedRoots : [];
     this.authorizedRootsProvider = typeof authorizedRootsProvider === "function" ? authorizedRootsProvider : null;
     this.proposal = null;
+    this.sandboxRunner = sandboxRunner || new SandboxRunner();
   }
 
   async currentAuthorizedRoots() {
@@ -384,6 +386,23 @@ class ToolExecutor {
       } finally {
         await fs.rm(sandbox, { recursive: true, force: true });
       }
+    } else if (name === "run_application") {
+      if (!args || typeof args.program !== "string" || !/^(?:[A-Za-z0-9_./+-]{1,256})$/.test(args.program) || args.program.startsWith("-")) {
+        throw new Error("An executable name or absolute container path is required.");
+      }
+      const applicationArgs = args.args === undefined ? [] : args.args;
+      if (!Array.isArray(applicationArgs) || applicationArgs.length > 64 ||
+          applicationArgs.some(value => typeof value !== "string" || value.includes("\0") || value.length > 4096)) {
+        throw new Error("Application arguments must be at most 64 literal strings (4,096 characters each).");
+      }
+      const timeoutMs = args.timeoutMs === undefined ? 30000 : args.timeoutMs;
+      const command = "Docker-isolated application: " + args.program + (applicationArgs.length ? " " + applicationArgs.join(" ") : "");
+      await this.requestCommandApproval(command, "sandbox-execution", { program: args.program, args: applicationArgs, timeoutMs });
+      result = await this.sandboxRunner.run({
+        root: this.root, program: args.program, args: applicationArgs,
+        inputSequence: args.inputSequence, timeoutMs, signal: this.signal
+      });
+      if (this.taskState) this.taskState.testResults.push(result);
     } else if (name === "propose_edits") {
       if (!args || typeof args.summary !== "string" || !args.summary.trim() || !Array.isArray(args.changes) || !args.changes.length || args.changes.length > 8) {
         throw new Error("An edit proposal needs a summary and between 1 and 8 files.");
