@@ -150,7 +150,9 @@ async function makeDirectoriesWritable(directory) {
   try { entries = await fs.readdir(directory, { withFileTypes: true }); }
   catch (error) { if (error.code === "ENOENT") return; throw error; }
   for (const entry of entries) {
-    if (entry.isDirectory()) await makeDirectoriesWritable(path.join(directory, entry.name));
+    const child = path.join(directory, entry.name);
+    if (entry.isDirectory()) await makeDirectoriesWritable(child);
+    else if (entry.isFile()) await fs.chmod(child, 0o600);
   }
   await fs.chmod(directory, 0o700);
 }
@@ -204,7 +206,7 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
   }
   const stagedFiles = await applyProposedFiles(destination, proposedFiles);
   await makeDirectoriesReadOnly(destination);
-  return { root: destination, ...summary, proposedFiles: stagedFiles };
+  return { ...summary, proposedFiles: stagedFiles };
 }
 
 function captureProcess(spawnImpl, program, args, options = {}) {
@@ -441,8 +443,8 @@ class SandboxRunner {
         image, snapshot
       };
     } finally {
-      await makeDirectoriesWritable(snapshotPath).catch(() => {});
-      await fs.rm(temporaryRoot, { recursive: true, force: true }).catch(() => {});
+      await makeDirectoriesWritable(snapshotPath);
+      await fs.rm(temporaryRoot, { recursive: true, force: true });
     }
   }
 }
