@@ -8,7 +8,7 @@ const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const {
   SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence,
-  createSanitizedSnapshot, buildDockerRunArgs
+  normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, buildDockerRunArgs
 } = require("../src/agent/sandbox-runner");
 const { ToolExecutor } = require("../src/agent/tool-executor");
 
