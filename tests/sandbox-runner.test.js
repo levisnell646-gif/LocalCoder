@@ -176,6 +176,20 @@ test("snapshot skips secrets, hidden data and symlinks but includes source and d
   }
 });
 
+test("snapshot rejects directory-heavy workspaces before creating an unbounded tree", async () => {
+  const root = await makeWorkspace();
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-directory-limit-"));
+  const destination = path.join(parent, "snapshot");
+  try {
+    await fs.mkdir(path.join(root, "one", "two", "three"), { recursive: true });
+    await assert.rejects(createSanitizedSnapshot(root, destination, { ...LIMITS, maxDirectories: 2 }), /directory limit/);
+  } finally {
+    await removeReadonlyTree(parent).catch(() => {});
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(parent, { recursive: true, force: true });
+  }
+});
+
 test("runner executes through the verified local Docker image and passes bounded stdin", async () => {
   const root = await makeWorkspace();
   const docker = fakeDocker();
