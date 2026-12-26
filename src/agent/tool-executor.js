@@ -9,7 +9,7 @@ const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
 const { resolveAccessiblePath, listAccessibleRoots } = require("../permissions/folder-permissions");
 const { fetchPublicHttpsPage, searchPublicWeb, validatePublicUrl } = require("./public-web-reader");
-const { SandboxRunner, normalizeInputSequence, validatePinnedImage } = require("./sandbox-runner");
+const { SandboxRunner, normalizeInputSequence, normalizeAssertions, validatePinnedImage } = require("./sandbox-runner");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
@@ -399,19 +399,20 @@ class ToolExecutor {
       }
       const applicationArgs = args.args === undefined ? [] : args.args;
       if (!Array.isArray(applicationArgs) || applicationArgs.length > 64 ||
-          applicationArgs.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 4096) ||
+          applicationArgs.some(value => typeof value !== "string" || value.includes("\0") || value.length > 4096) ||
           applicationArgs.reduce((sum,value) => sum + Buffer.byteLength(value, "utf8"), 0) > 16384) {
         throw new Error("Application arguments must be at most 64 literal strings totalling no more than 16 KB.");
       }
       const timeoutMs = args.timeoutMs === undefined ? 30000 : args.timeoutMs;
       if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300000) throw new Error("Application timeout must be between 1,000 and 300,000 milliseconds.");
       const inputSequence = normalizeInputSequence(args.inputSequence, timeoutMs);
+      const assertions = normalizeAssertions(args.assertions);
       if (typeof this.commandApproval !== "function") throw new Error("Application execution requires a callable native per-scenario approval callback.");
       validatePinnedImage(this.sandboxRunner.image || process.env.LOCALCODER_SANDBOX_IMAGE);
       if (this.signal?.aborted) throw new Error("Application execution was cancelled before approval.");
       result = await this.sandboxRunner.run({
         root: this.root, program: args.program, args: applicationArgs,
-        inputSequence, proposedFiles: this.proposal?.changes || [], timeoutMs, signal: this.signal,
+        inputSequence, assertions, proposedFiles: this.proposal?.changes || [], timeoutMs, signal: this.signal,
         approve: async details => {
           if (this.signal?.aborted) throw new Error("Application execution was cancelled before approval.");
           const approved = await this.requestApplicationApproval(details);
