@@ -101,7 +101,7 @@ test("runner rejects remote Docker contexts before image inspection", async () =
   const docker = fakeDocker({ dockerHost: "ssh://remote-host" });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /local Docker endpoint/);
+    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /active Docker endpoint to be local/);
     assert.equal(docker.calls.some(item => item.args[0] === "info"), false);
     assert.equal(docker.calls.some(item => item.args[0] === "image"), false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
