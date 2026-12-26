@@ -52,7 +52,8 @@ async function approveAgentNetwork(request) {
 async function approveAgentCommand(request) {
   const command = typeof request?.command === "string" ? request.command : "an unknown command";
   const purpose = request?.purpose === "project-script" ? "project script" :
-    request?.purpose === "proposal-validation" ? "proposal validation" : "test/check command";
+    request?.purpose === "proposal-validation" ? "proposal validation" :
+    request?.purpose === "sandbox-execution" ? "sandboxed application" : "test/check command";
   const scriptLines = [];
   if (request?.purpose === "project-script") {
     scriptLines.push("package.json script: " + String(request.scriptBody || "").slice(0, 700));
@@ -64,7 +65,7 @@ async function approveAgentCommand(request) {
     type: "warning", buttons: ["Cancel", "Run this command"], defaultId: 0, cancelId: 0,
     title: "Approve " + purpose + "?",
     message: "Allow LocalCoder to run " + command + "?",
-    detail: "This command runs with the permissions of your current operating-system account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
+    detail: request?.purpose === "sandbox-execution" ? "This runs in a local Linux Docker container, not as a host process. It uses a pre-pulled digest-pinned image, a sanitized read-only snapshot of the selected workspace, no network, no added Linux capabilities, no-new-privileges, a non-root UID, and bounded CPU/memory/processes/time/stdin/output. No image is downloaded. The container cannot write to the selected workspace. Docker itself is a trusted host service and container isolation is not a virtual machine. Approval applies only to this scenario." : "This command runs with the permissions of your current operating-system account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
   });
   return answer.response === 1;
 }
