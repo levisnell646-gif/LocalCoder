@@ -1,0 +1,58 @@
+{
+  "category": "asynchronous_bug_fix",
+  "status": "completed",
+  "summary": "Proposal staged. Autonomous execution is taking over for file read-back and test verification.\n\nAutonomous execution: applied 1 file change(s); read-back verified 1 file(s). Checks: npm test: passed. Automatic repair attempts: 0. Acceptance verification: passed.",
+  "elapsed_ms": 29972,
+  "applied": [
+    "profile.js"
+  ],
+  "checks": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "passed": true,
+      "timedOut": false,
+      "cancelled": false,
+      "output": "\n> test\n> node --test\n\n✔ returns the fetched profile (0.8398ms)\n✔ propagates fetch failures (0.3486ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 65.5089\n"
+    }
+  ],
+  "verification": {
+    "complete": true,
+    "criteria": [
+      {
+        "id": "ac1",
+        "description": "loadProfile returns the profile object produced by fetchProfile when fetchProfile succeeds",
+        "status": "passed",
+        "evidence": "profile.js",
+        "evidenceObserved": true,
+        "evidenceReused": false
+      },
+      {
+        "id": "ac2",
+        "description": "loadProfile propagates fetch failures by rejecting with the same error as fetchProfile",
+        "status": "passed",
+        "evidence": "test(\\\"propagates fetch failures\\\", async () => { await assert.rejects(loadProfile(\\\"p-2\\\", async () => { throw new Error(\\\"offline\\\"); }), /offline/); });",
+        "evidenceObserved": true,
+        "evidenceReused": false
+      },
+      {
+        "id": "ac3",
+        "description": "Existing tests pass after the fix",
+        "status": "passed",
+        "evidence": "ℹ tests 2",
+        "evidenceObserved": true,
+        "evidenceReused": false
+      }
+    ],
+    "testsFailed": false,
+    "testsRun": 1,
+    "proposalRequired": true,
+    "proposalPresent": true,
+    "missingProposal": false
+  },
+  "source": "async function loadProfile(id, fetchProfile) { const profile = await fetchProfile(id); return profile; }\nmodule.exports = { loadProfile };\n",
+  "testsUnchanged": true,
+  "independentBehavior": true,
+  "testExitCode": 0,
+  "testOutput": "✔ returns the fetched profile (0.8493ms)\n✔ propagates fetch failures (0.329ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 66.0202\n"
+}

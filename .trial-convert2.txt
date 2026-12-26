@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Temperature Converter</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .container { max-width: 400px; margin: 0 auto; }
+        input, button { padding: 8px; margin: 5px; }
+        button { background-color: #4CAF50; color: white; border: none; cursor: pointer; }
+        .output { margin-top: 10px; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Temperature Converter</h2>
+        <input type="number" id="celsius" placeholder="Enter Celsius">
+        <button onclick="convertToFahrenheit()">Convert</button>
+        <div class="output" id="fahrenheit">0°F</div>
+    </div>
+
+    <script>
+        function convertToFahrenheit() {
+            const celsius = parseFloat(document.getElementById('celsius').value);
+            const fahrenheit = (celsius * 9/5) + 32;
+            document.getElementById('fahrenheit').textContent = `${fahrenheit.toFixed(2)}°F`;
+        }
+    </script>
+</body>
+</html>

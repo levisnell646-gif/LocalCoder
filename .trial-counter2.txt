@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Count Counter</title>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; margin: 20px; }
+        #count-display { font-size: 24px; margin: 10px 0; }
+        button { padding: 8px 12px; margin: 5px; font-size: 14px; cursor: pointer; }
+        .btn-reset { background-color: #f0f0f0; }
+    </style>
+</head>
+<body>
+    <h1>Count Counter</h1>
+    <div id="count-display">0</div>
+    <button id="btn-increment">+</button>
+    <button id="btn-decrement">-</button>
+    <button id="btn-reset" class="btn-reset">Reset</button>
+
+    <script>
+        let count = 0;
+        const display = document.getElementById('count-display');
+        const incrementBtn = document.getElementById('btn-increment');
+        const decrementBtn = document.getElementById('btn-decrement');
+        const resetBtn = document.getElementById('btn-reset');
+
+        incrementBtn.addEventListener('click', () => {
+            count++;
+            display.textContent = count;
+        });
+
+        decrementBtn.addEventListener('click', () => {
+            count--;
+            display.textContent = count;
+        });
+
+        resetBtn.addEventListener('click', () => {
+            count =  0;
+            display.textContent = count;
+        });
+    </script>
+</body>
+</html>

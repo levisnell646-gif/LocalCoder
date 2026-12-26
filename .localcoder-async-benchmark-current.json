@@ -1,0 +1,66 @@
+{
+  "category": "asynchronous_bug_fix",
+  "status": "partially_completed",
+  "summary": "Proposal staged. Autonomous execution is taking over for file read-back and test verification.\n\nAutonomous execution: applied 1 file change(s); read-back verified 1 file(s). Checks: npm test: passed. Automatic repair attempts: 1. Acceptance verification: incomplete; unmet criteria remain unverified.",
+  "elapsed_ms": 36049,
+  "applied": [
+    "profile.js"
+  ],
+  "checks": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "passed": true,
+      "timedOut": false,
+      "cancelled": false,
+      "output": "\n> test\n> node --test\n\n✔ returns the fetched profile (1.1471ms)\n✔ propagates fetch failures (0.5258ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 72.5664\n"
+    }
+  ],
+  "verification": {
+    "complete": false,
+    "criteria": [
+      {
+        "id": "ac1",
+        "description": "loadProfile returns the profile object from fetchProfile without additional processing",
+        "status": "unverified",
+        "evidence": "No evidence supplied.",
+        "evidenceObserved": false,
+        "evidenceReused": false
+      },
+      {
+        "id": "ac2",
+        "description": "loadProfile propagates fetchProfile errors as unhandled exceptions",
+        "status": "passed",
+        "evidence": "profile.js",
+        "evidenceObserved": true,
+        "evidenceReused": false
+      },
+      {
+        "id": "ac3",
+        "description": "No test files are modified during the fix",
+        "status": "passed",
+        "evidence": "No test file paths were applied.",
+        "evidenceObserved": true,
+        "evidenceReused": false
+      },
+      {
+        "id": "ac4",
+        "description": "All existing tests pass after the fix",
+        "status": "passed",
+        "evidence": "ℹ tests 2",
+        "evidenceObserved": true,
+        "evidenceReused": false
+      }
+    ],
+    "testsFailed": false,
+    "testsRun": 1,
+    "proposalRequired": true,
+    "proposalPresent": true,
+    "missingProposal": false
+  },
+  "source": "async function loadProfile(id, fetchProfile) { const profile = await fetchProfile(id); return profile; }\nmodule.exports = { loadProfile };\n",
+  "testsUnchanged": true,
+  "independentBehavior": true,
+  "testExitCode": 0,
+  "testOutput": "✔ returns the fetched profile (0.8505ms)\n✔ propagates fetch failures (0.3241ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 68.9367\n"
+}

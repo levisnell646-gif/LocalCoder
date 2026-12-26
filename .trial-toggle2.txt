@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Toggle Paragraph</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            margin: 20px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            cursor: pointer;
+            margin: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        p {
+            display: none;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <button id="toggleBtn">Toggle</button>
+    <p id="message">Hello</p>
+
+    <script>
+        document.getElementById('toggleBtn').addEventListener('click', function() {
+            const message = document.getElementById('message');
+            if (message.style.display === 'none') {
+                message.style.display = 'block';
+            } else {
+                message.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html>

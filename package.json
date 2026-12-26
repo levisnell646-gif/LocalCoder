@@ -1,0 +1,28 @@
+{
+  "name": "localcoder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local-first desktop coding agent powered by Ollama.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "test:electron-health": "node scripts/electron-health.js",
+    "bench:ollama": "node scripts/ollama-benchmark.js",
+    "bench:agent": "node scripts/practice-agent.js",
+    "bench:agent:multi": "node scripts/practice-multifile.js",
+    "bench:agent:async": "node scripts/practice-async.js",
+    "bench:agent:test-repair": "node scripts/practice-test-repair.js",
+    "bench:agent:architecture": "node scripts/practice-architecture.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js && node --check src/agent/agent-engine.js && node --check src/agent/objective-engine.js && node --check src/agent/task-state.js && node --check src/agent/planner.js && node --check src/agent/tool-registry.js && node --check src/agent/tool-executor.js && node --check src/agent/research-tools.js && node --check src/agent/project-memory.js && node --check src/agent/ollama-model.js && node --check src/agent/orchestrator.js && node --check src/agent/acceptance-verifier.js && node --check src/agent/task-store.js && node --check src/agent/agent-runtime.js && node --check src/agent/project-index.js && node --check src/permissions/recovery-store.js && node --check src/permissions/folder-permissions.js && node --check src/permissions/check-runner.js && node --check src/agent/context-manager.js"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true
+  }
+}

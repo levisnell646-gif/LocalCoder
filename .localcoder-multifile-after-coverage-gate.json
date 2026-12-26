@@ -1,0 +1,149 @@
+{
+  "category": "multi_file_feature",
+  "status": "partially_completed",
+  "summary": "Stopped at the configured iteration limit before all acceptance criteria were verified.\n\nAutonomous execution: applied 3 file change(s); read-back verified 3 file(s). Checks: npm test: passed; npm test: failed. Automatic repair attempts: 2. Acceptance verification: incomplete; unmet criteria remain unverified.",
+  "objective": {
+    "id": "13cead75-f19f-430d-b120-4d50511f5023",
+    "originalRequest": "Add an exported function average(values) in stats.js and re-export it from index.js. Add tests for empty input, all-positive numeric input, and mixed-sign numeric input containing both a positive and a negative number. The average of an empty array should be zero. Preserve the existing sum function.",
+    "canonicalObjective": "Add an exported function average(values) in stats.js and re-export it from index.js. Add tests for empty input, all-positive numeric input, and mixed-sign numeric input containing both a positive and a negative number. The average of an empty array should be zero. Preserve the existing sum function.",
+    "requirements": [
+      "Add an exported function average(values) in stats.js",
+      "Re-export the average function from stats.js to index.js",
+      "Add tests for empty input",
+      "Add tests for all-positive numeric input",
+      "Add tests for mixed-sign numeric input containing both a positive and a negative number",
+      "The average of an empty array should be zero",
+      "Preserve the existing sum function"
+    ],
+    "constraints": [
+      "Do not include numeric input/output examples unless the exact number appears in the original request",
+      "For generalized behavior such as even/odd handling, describe the general rule rather than choosing sample integers"
+    ],
+    "exclusions": [
+      "Do not invent specific numeric inputs or outputs",
+      "Do not invent specific sample values",
+      "Do not invent test cases",
+      "Do not invent filenames",
+      "Do not invent test names",
+      "Do not invent error messages",
+      "Do not invent expected/actual values",
+      "Do not invent observations"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "1",
+        "description": "The stats.js file must contain an exported function named average that takes an array of numbers as input",
+        "verification": "The function average exists in stats.js and is exported with the correct signature",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "2",
+        "description": "The index.js file must re-export the average function from stats.js",
+        "verification": "The index.js file includes a re-export statement for the average function from stats.js",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "3",
+        "description": "The tests must cover the case where the input array is empty",
+        "verification": "A test case exists for empty input arrays in the test suite",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "4",
+        "description": "The tests must cover the case where the input array contains only positive numbers",
+        "verification": "A test case exists for all-positive numeric input arrays in the test suite",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "5",
+        "description": "The tests must cover the case where the input array contains both positive and negative numbers",
+        "verification": "A test case exists for mixed-sign numeric input arrays in the test suite",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "6",
+        "description": "The average function must return zero when the input array is empty",
+        "verification": "The average function returns zero for an empty input array",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "7",
+        "description": "The existing sum function must remain unchanged",
+        "verification": "The sum function in stats.js is identical to the original implementation",
+        "status": "pending",
+        "evidence": []
+      }
+    ],
+    "ambiguities": [],
+    "status": "ready",
+    "createdAt": "2026-12-26T04:04:49.526Z",
+    "updatedAt": "2026-12-26T04:05:03.035Z"
+  },
+  "questions": [],
+  "elapsed_ms": 63722,
+  "independentlyCorrect": false,
+  "testsCoverRequirements": false,
+  "moduleLoadError": "ReferenceError: average is not defined\n    at Object.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-l0afEN\\index.js:2:25)\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)\n    at Object..js (node:internal/modules/cjs/loader:2108:10)\n    at Module.load (node:internal/modules/cjs/loader:1690:32)\n    at Module._load (node:internal/modules/cjs/loader:1480:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\n    at Module.require (node:internal/modules/cjs/loader:1713:12)\n    at require (node:internal/modules/helpers:332:16)\n    at main (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\scripts\\practice-multifile.js:24:68)",
+  "testExitCode": 1,
+  "testOutput": "C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-l0afEN\\index.js:2\nmodule.exports = { sum, average };\n                        ^\n\nReferenceError: average is not defined\n    at Object.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-l0afEN\\index.js:2:25)\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)\n    at Object..js (node:internal/modules/cjs/loader:2108:10)\n    at Module.load (node:internal/modules/cjs/loader:1690:32)\n    at Module._load (node:internal/modules/cjs/loader:1480:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\n    at Module.require (node:internal/modules/cjs/loader:1713:12)\n    at require (node:internal/modules/helpers:332:16)\n    at Object.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-l0afEN\\stats.test.js:1:98)\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)\n\nNode.js v26.15.1\n✖ stats.test.js (52.1285ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 62.0422\n\n✖ failing tests:\n\ntest at stats.test.js:1:1\n✖ stats.test.js (52.1285ms)\n  'test failed'\n",
+  "applied": [
+    "stats.js",
+    "index.js"
+  ],
+  "checks": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "passed": true,
+      "timedOut": false,
+      "cancelled": false,
+      "output": "\n> test\n> node --test\n\n✔ sum adds values (0.4765ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 67.1941\n"
+    },
+    {
+      "command": "npm test",
+      "exitCode": 1,
+      "passed": false,
+      "timedOut": false,
+      "cancelled": false,
+      "output": "\n> test\n> node --test\n\nC:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-l0afEN\\index.js:2\nmodule.exports = { sum, average };\n                        ^\n\nReferenceError: average is not defined\n    at Object.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-l0afEN\\index.js:2:25)\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)\n    at Object..js (node:internal/modules/cjs/loader:2108:10)\n    at Module.load (node:internal/modules/cjs/loader:1690:32)\n    at Module._load (node:internal/modules/cjs/loader:1480:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\n    at Module.require (node:internal/modules/cjs/loader:1713:12)\n    at require (node:internal/modules/helpers:332:16)\n    at Object.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-l0afEN\\stats.test.js:1:98)\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)\n\nNode.js v26.15.1\n✖ stats.test.js (57.5364ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 69.3609\n\n✖ failing tests:\n\ntest at stats.test.js:1:1\n✖ stats.test.js (57.5364ms)\n  'test failed'\n"
+    }
+  ],
+  "sourceFiles": {
+    "stats.js": "function sum(values) { return values.reduce((total, value) => total + value, 0); }\nfunction average(values) { return values.length === 0 ? 0 : values.reduce((total, value) => total + value, 0) / values.length; }\nmodule.exports = { sum, average };\n",
+    "index.js": "const { sum } = require(\"./stats\");\nmodule.exports = { sum, average };\nmodule.exports = { sum, average };\n",
+    "stats.test.js": "const test = require(\"node:test\"); const assert = require(\"node:assert/strict\"); const { sum } = require(\"./\"); test(\"sum adds values\", () => assert.equal(sum([2, 3]), 5));\n"
+  },
+  "unmetCriteria": [
+    {
+      "id": "2",
+      "status": "unverified",
+      "description": "The index.js file must re-export the average function from stats.js"
+    },
+    {
+      "id": "3",
+      "status": "unverified",
+      "description": "The tests must cover the case where the input array is empty"
+    },
+    {
+      "id": "4",
+      "status": "unverified",
+      "description": "The tests must cover the case where the input array contains only positive numbers"
+    },
+    {
+      "id": "5",
+      "status": "unverified",
+      "description": "The tests must cover the case where the input array contains both positive and negative numbers"
+    },
+    {
+      "id": "6",
+      "status": "unverified",
+      "description": "The average function must return zero when the input array is empty"
+    }
+  ]
+}

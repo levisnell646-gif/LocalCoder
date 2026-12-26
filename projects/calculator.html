@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orbit • Calculator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top left,#233043,transparent 60%),#0c1017;color:#eff5ff;font:16px system-ui;min-height:100vh;display:grid;place-items:center;padding:20px}
+main{width:min(100%,740px);background:#161c26;border:1px solid #303a48;border-radius:28px;box-shadow:0 30px 90px #0006;display:grid;grid-template-columns:57% 43%;overflow:hidden}
+section,aside{padding:24px;min-width:0}aside{background:#111720}header{display:flex;align-items:center;justify-content:space-between;height:30px;font-size:13px;font-weight:600;letter-spacing:.08em}
+strong{color:#80edcb}output,small{display:block;text-align:right;overflow:auto;white-space:nowrap;font-variant-numeric:tabular-nums}small{margin-top:25px;color:#a2b0c4;height:24px}output{font-size:clamp(28px,6vw,48px);margin:4px 0 24px;min-height:64px}
+#pad{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}button{border:0;color:inherit;background:#252f3e;border-radius:16px;font:500 21px system-ui;min-height:60px;cursor:pointer}button:hover{filter:brightness(1.25)}button:active{transform:scale(.95)}button:focus-visible{outline:2px solid white}
+.op{background:#203d3d;color:#80edcb}.eq{background:#80edcb;color:#0a2922}.fn{color:#bdccea;background:#343e50}
+#clear{background:transparent;font-size:13px;color:#90a5bb;min-height:30px}p{color:#8ea1b8;font-size:14px}#log{max-height:442px;overflow:auto}#log button{background:none;text-align:right;font-size:20px;width:100%;padding:14px 2px;border-bottom:1px solid #263140;border-radius:0;overflow-wrap:anywhere}#log small{margin:0}
+@media(max-width:620px){main{display:block}section,aside{padding:16px}body{padding:10px}button{min-height:54px}}
+</style></head><body><main>
+<section><header><strong>◉　ORBIT</strong>CALCULATOR</header><small id="expression"></small><output aria-live="polite">0</output><div id="pad"></div></section>
+<aside><header>HISTORY<button id="clear">Clear</button></header><p>Click a result to reuse it.</p><div id="log"></div></aside>
+</main><script>
+const $=selector=>document.querySelector(selector)
+const out=$('output'),expr=$('#expression'),log=$('#log')
+let value='0',left=null,op='',waiting=false,done=false
+function reset(){value='0';left=null;op='';waiting=done=false;expr.textContent=''}
+function calculate(a,b,sign){
+ if(sign==='÷'&&b===0)throw Error('Cannot divide by zero')
+ const result={'+':()=>a+b,'−':()=>a-b,'×':()=>a*b,'÷':()=>a/b}[sign]()
+ if(!Number.isFinite(result))throw Error('Number out of range')
+ return String(Number(result.toPrecision(14)))
+}
+function record(label,result){
+ const item=document.createElement('button'),title=document.createElement('small')
+ title.textContent=label;item.append(title,result)
+ item.onclick=()=>{reset();out.textContent=value=result;done=true}
+ log.prepend(item);if(log.children.length>50)log.lastChild.remove()
+}
+function press(key){
+ if(key==='AC')reset()
+ else if(/^[0-9.]$/.test(key)){
+   if(done)reset()
+   if(waiting){value='0';waiting=false}
+   if(key==='.'&&!value.includes('.')&&!value.includes('e'))value+='.'
+   if(key!=='.'&&value.length<16)value=value==='0'?key:value+key
+ }else if(key==='⌫'){
+   if(done)reset()
+   else if(!waiting)value=value.includes('e')?'0':value.slice(0,-1).replace(/^-$|^$/,'0')
+ }else if(key==='±'||key==='%'){
+   if(waiting){waiting=false;value='0'}
+   const n=Number(value)
+   value=String(key==='±'?-n:Number((n/100).toPrecision(14)))
+   if(done)expr.textContent=''
+ }else{
+   if(op&&!waiting){
+     const label=left+' '+op+' '+value+' ='
+     try{value=calculate(left,Number(value),op)}
+     catch(error){reset();expr.textContent=error.message;out.textContent='Error';done=true;return}
+     record(label,value);expr.textContent=label
+     left=null;op='';done=true
+   }
+   if(key!=='='){left=Number(value);op=key;waiting=true;done=false;expr.textContent=left+' '+op}
+ }
+ out.textContent=value;out.scrollLeft=out.scrollWidth
+}
+const keys='AC ± % ÷ 7 8 9 × 4 5 6 − 1 2 3 + 0 . ⌫ ='.split(' ')
+keys.forEach((key,i)=>{
+ const button=document.createElement('button')
+ button.textContent=key;button.className=key==='='?'eq':i%4===3?'op':i<3?'fn':''
+ button.onclick=()=>press(key);$('#pad').append(button)
+})
+$('#clear').onclick=()=>log.replaceChildren()
+document.addEventListener('keydown',event=>{
+ if(event.ctrlKey||event.altKey||event.metaKey)return
+ const key=({'*':'×','/':'÷','-':'−',Enter:'=',Escape:'AC',Delete:'AC',Backspace:'⌫'})[event.key]||event.key
+ if(keys.includes(key)){event.preventDefault();press(key)}
+})
+</script></body></html>

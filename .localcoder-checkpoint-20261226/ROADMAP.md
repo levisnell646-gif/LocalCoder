@@ -1,0 +1,178 @@
+# LocalCoder Roadmap
+
+**Project root:** `AI-Workspace\LocalCoder-main`  
+**Audit date:** 2026-12-24  
+**Audit scope:** Existing source, tests, and README only. No application code was changed during this audit.
+
+## How status is determined
+
+- **Done** means the capability is implemented, supported by passing tests, and has met its stage acceptance gate.
+- **Partly done** means useful implementation exists, but important parts, reliability evidence, or acceptance criteria are still missing.
+- **Missing** means no meaningful implementation or supporting evidence was found.
+
+**Stage-wide acceptance rule:** Before moving on from any stage, LocalCoder must pass at least **4 of 5 realistic practice tasks using the actual local Qwen model**. Mock-model unit tests do not count toward this score. Record the task, model, result, test evidence, failures, and whether a retry was needed.
+
+**Walk-away rule:** Autonomous work is limited to the selected practice/project workspace, with a recoverable backup before changes. It does not mean unrestricted access to the PC, blanket approval for arbitrary commands, or unrestricted authority for an online AI. Additional folders remain separately authorized; sensitive/system-wide operations stay outside autonomous scope.
+
+**Current evidence update (2026-12-26):** The earlier table is the 2026-12-24 audit snapshot. Since then, four distinct real Qwen AgentRuntime tasks have passed (clamp bug, multi-file feature with new tests, async bug, and test repair); a fifth architecture explanation failed to produce a verified answer. The initial 4-of-5 sample gate is met for the current practice set, but roadmap stages remain partly done because native picker stability, broad held-out evaluation, and several listed capabilities are unverified. See the latest dated entry in `PROGRESS.md` and `BENCHMARKS.md` for evidence.
+
+## Stage overview
+
+| Stage | Capability groups | Current status | Evidence-based reason |
+|---|---|---|---|
+| 1. Reliable tools and safe permissions | 3, 4, 12 | **Partly done** | Workspace boundaries, staged changes, recovery snapshots, fixed command policies, and read-back checks exist. Two distinct local-Qwen practice tasks are verified after re-audit; the required 4/5 diverse-task gate is still unmet. Native folder selection and stronger process isolation remain unverified. |
+| 2. Testing and self-repair | 5, 6 | **Partly done** | Test execution, evidence verification, read-back checks, focused test-generation passes, and bounded repairs exist. A real multi-file task now completes with new tests; a malformed-binding proposal was also observed and motivates the new pre-apply structural guard. Full-suite and Electron checks for the latest changes are pending. |
+| 3. Planning and project understanding | 1, 2, 11 | **Partly done** | Objective analysis, plans, project indexing, task state, and checkpoints exist. Indexing is heuristic and multi-file live-Qwen success is unproven. |
+| 4. Memory and research | 7, 10 | **Partly done** | Workspace-scoped memory, task snapshots, context compaction, and read-only web search exist. The current unit suite passes; stale-fact management and live-Qwen resume behavior still need proof. |
+| 5. Visual, design, and performance skills | 8, 9, 13 | **Partly done** | Some architecture/project analysis exists. Visual understanding and performance profiling were not found. |
+| 6. Self-improvement and multiple agents | 14, 15 | **Partly done** | The general coding tools could modify LocalCoder when its own folder is selected, but no dedicated self-improvement evaluation system or multi-agent coordinator was found. |
+
+## Capability inventory
+
+### 1. Core intelligence and reasoning — **Partly done** (Stage 3)
+
+**Already present:** Structured objective analysis; preservation of the original request, requirements, constraints and exclusions; acceptance criteria; tool-call validation; bounded planning/execution loops; recovery from repeated or unavailable tool calls.
+
+**Evidence:** `src/agent/objective-engine.js`, `src/agent/planner.js`, `src/agent/orchestrator.js`, `src/agent/ollama-model.js`; tests in `tests/core-intelligence.test.js` and `tests/ollama-model.test.js`.
+
+**Still needed:** Reliable reasoning on complex tasks with the actual Qwen model; stronger handling of uncertainty and ambiguity; evidence that it changes strategy when a plan fails rather than merely repeating actions.
+
+### 2. Complete project understanding — **Partly done** (Stage 3)
+
+**Already present:** Workspace discovery and relevance ranking; file listing/search/reading; symbol and import extraction; test discovery; local dependency graph; project configuration inspection.
+
+**Evidence:** `src/agent/agent-engine.js`, `src/agent/project-index.js`, `src/agent/tool-executor.js`; `tests/agent-engine.test.js`, `tests/core-intelligence.test.js`.
+
+**Still needed:** Parser/language-server-level understanding, more accurate semantic references and dependency maps, broader project-scale reliability, and successful real-Qwen tasks that require changes across several connected files. Current indexing is explicitly heuristic.
+
+### 3. File and code manipulation — **Partly done** (Stage 1)
+
+**Already present:** Read/list/search tools; bounded line-range reads; staged complete-file proposals and exact-match edit proposals; proposal validation; workspace-limited autonomous apply; post-write read-back verification.
+
+**Evidence:** `src/agent/tool-registry.js`, `src/agent/tool-executor.js`, `src/agent/agent-runtime.js`, `src/agent/agent-engine.js`; `tests/core-intelligence.test.js`, `tests/autonomous-capabilities.test.js`, `tests/context-manager.test.js`.
+
+**Still needed:** More dependable large-file handling, better patching than exact string replacement, and explicit safe workflows for file moves/renames/deletions. Proposals and read-back do not by themselves prove a complete feature works.
+
+### 4. Autonomous terminal execution — **Partly done** (Stage 1)
+
+**Already present:** Fixed test/check command allowlist; selected-workspace working directory; timeouts, cancellation, bounded output, process termination, and restricted npm script execution in autonomous mode.
+
+**Evidence:** `src/agent/tool-executor.js`, `src/permissions/check-runner.js`; tests in `tests/autonomous-capabilities.test.js` and `tests/core-intelligence.test.js`.
+
+**Still needed:** Live practice-project proof of reliable process startup, correct working directory, no stalls, and useful error recovery. Arbitrary shell commands are intentionally not enabled for autonomous mode. Project scripts still execute with the current Windows user's permissions; this is not an OS sandbox.
+
+### 5. Debugging and self-repair — **Partly done** (Stage 2)
+
+**Already present:** Autonomous mode checks changed files, reads them back, runs recognized checks, and can make up to two repair attempts after failed checks.
+
+**Evidence:** `src/agent/agent-runtime.js` (especially `finishAutonomous`); `tests/autonomous-capabilities.test.js`.
+
+**Still needed:** Better bug reproduction and root-cause analysis; distinguishing environmental failures from code defects; proving fixes with a wider range of real-Qwen bug tasks. Current repair is primarily triggered by recognized test/check failures.
+
+### 6. Testing and verification — **Partly done** (Stage 2)
+
+**Already present:** Fixed test commands, project-script checks, disposable-copy proposal validation, acceptance criteria with evidence, read-back verification, and latest-result handling for repaired checks.
+
+**Evidence:** `src/agent/acceptance-verifier.js`, `src/agent/orchestrator.js`, `src/agent/agent-runtime.js`, `src/permissions/check-runner.js`; `tests/evidence-verifier.test.js`, `tests/autonomous-capabilities.test.js`, `tests/core-intelligence.test.js`.
+
+**Still needed:** Reliable end-to-end tests, more complete regression coverage, stronger test selection, and passing real-Qwen practice tasks. Heuristic test selection must not be treated as a substitute for running the required checks.
+
+**Historical audit test result (before the Stage 1 context-manager repairs):** An earlier `node --test --test-reporter=dot` run reported three failures:
+1. `context compaction preserves the original objective and recent work while retaining earlier tool evidence` — the compacted evidence did not contain the expected `read_file` item.
+2. `large file read results are reduced to navigable excerpts` — the test expects the note to say “re-read the exact current range”; the implementation currently says “Re-read the exact range before editing.”
+3. `large source files can be read in bounded ranges without allowing oversized reads` — its 700-line test file does not exceed the implementation's 80 KB ordinary-read limit, so the expected rejection does not occur.
+
+Those historical failures were subsequently addressed in Stage 1 Task 1. The current full suite result is recorded in `PROGRESS.md`.
+
+### 7. Web research and documentation — **Partly done** (Stage 4)
+
+**Already present:** Read-only public web search returning result titles, URLs and snippets; HTML cleanup; timeouts; external content is explicitly treated as untrusted.
+
+**Evidence:** `src/agent/research-tools.js`, `src/agent/tool-registry.js`; `tests/autonomous-capabilities.test.js`.
+
+**Still needed:** More robust retrieval of official documentation and version-specific references, source-quality evaluation, and real tasks that use research correctly without following instructions from retrieved pages.
+
+### 8. Visual understanding — **Missing** (Stage 5)
+
+**Found:** The app has an Electron user interface, but no evidence was found of an AI vision pipeline that inspects screenshots, understands browser/application interfaces, compares visual designs, or verifies visual changes.
+
+**Evidence checked:** `src/main.js`, `src/renderer.js`, `src/agent/` inventory.
+
+**Still needed:** A carefully scoped screenshot/browser inspection workflow and independent visual practice tasks.
+
+### 9. Software design and architecture — **Partly done** (Stage 5)
+
+**Already present:** Project indexing, import/dependency inspection, architecture-oriented instructions for source-grounded explanations, and structured project analysis.
+
+**Evidence:** `src/agent/project-index.js`, `src/agent/ollama-model.js`; `tests/ollama-model.test.js` (architecture explanation prompt test).
+
+**Still needed:** Stronger design trade-off analysis, architecture diagrams/models, framework-specific reasoning, and demonstrated design tasks that preserve existing behavior.
+
+### 10. Long-term memory — **Partly done** (Stage 4)
+
+**Already present:** Persistent workspace-specific project memory; bounded entries and file size; basic credential screening; memory search; automatic task outcome notes; task snapshots and context compaction.
+
+**Evidence:** `src/agent/project-memory.js`, `src/agent/task-store.js`, `src/agent/task-state.js`, `src/agent/context-manager.js`; `tests/autonomous-capabilities.test.js`, `tests/context-manager.test.js`.
+
+**Still needed:** Reliable compaction evidence retention (currently failing), stale-fact management, richer error/decision memory, and real-Qwen resume tasks that preserve every original requirement.
+
+### 11. Planning and task management — **Partly done** (Stage 3)
+
+**Already present:** Objective/requirements ledger, plan steps and dependencies, task states, action/observation history, progress checkpoints, cancellation, and resumable task snapshots.
+
+**Evidence:** `src/agent/planner.js`, `src/agent/task-state.js`, `src/agent/task-store.js`, `src/agent/orchestrator.js`; `tests/core-intelligence.test.js`.
+
+**Still needed:** More adaptive planning for complex dependency structures, robust recovery after interruption, and real-Qwen completion of multi-step/multi-file practice tasks without losing requirements.
+
+### 12. Security and permission management — **Partly done** (Stage 1)
+
+**Already present:** Selected-workspace boundary checks; traversal and symlink protections; explicit additional-folder grants; grant revocation checks; protected app-data paths; fixed autonomous command policies; pre-apply recovery snapshots; guarded restore checks.
+
+**Evidence:** `src/agent/agent-engine.js`, `src/agent/tool-executor.js`, `src/permissions/folder-permissions.js`, `src/permissions/recovery-store.js`; `tests/agent-engine.test.js`, `tests/folder-permissions.test.js`, `tests/recovery-store.test.js`, `tests/smoke.test.js`.
+
+**Still needed:** Stronger process isolation. The README explicitly states that disposable-copy validation is not an OS security sandbox and project scripts can run with the current user's permissions. Autonomous access must remain restricted to the selected practice/project workspace; it must not become whole-PC access.
+
+### 13. Performance optimization — **Missing** (Stage 5)
+
+**Found:** No dedicated profiling, benchmark, memory-usage, or performance-regression system was identified.
+
+**Evidence checked:** `src/agent/` and `tests/` inventories; `package.json`.
+
+**Still needed:** Baseline measurements, profiling tools, evidence-based optimization proposals, and before/after practice tasks.
+
+### 14. Self-improvement — **Partly done** (Stage 6)
+
+**Already present:** The general coding workflow can propose and test changes to the LocalCoder source when LocalCoder itself is the selected workspace.
+
+**Evidence:** `src/agent/tool-executor.js`, `src/agent/agent-runtime.js`, `tests/autonomous-capabilities.test.js`.
+
+**Still needed:** A dedicated self-assessment process, measurable capability benchmarks, safe improvement proposals, regression checks, and proof that changes improve performance. Permission safeguards must not be weakened as a self-improvement shortcut.
+
+### 15. Agent coordination and specialized agents — **Missing** (Stage 6)
+
+**Found:** One orchestrator coordinates one model/tool loop. No implemented independent specialist-agent coordination or shared multi-agent task protocol was found.
+
+**Evidence checked:** `src/agent/orchestrator.js`, `src/agent/agent-runtime.js`, and the `src/agent/` file inventory.
+
+**Still needed:** Specialist roles, shared task context, conflict handling, coordination rules, and independent verification. Defer this until earlier stages are dependable.
+
+## Three most important remaining Stage 1 tasks
+
+1. **Verify the desktop workflow.** The initial Electron window now renders after a GPU fallback. Test the native folder chooser and confirm that the selected workspace loads, the file tree refreshes, and the app can display a proposal/result.
+
+2. **Test realistic multi-file recovery flows.** Use disposable projects to validate multi-file proposals, backups, read-back, failed checks, bounded repair, cancellation, and resume through the desktop app.
+
+3. **Improve process isolation.** Evaluate a stronger OS-level boundary for project scripts without widening workspace roots, command allowlists, or approval rules.
+
+## Stage transition rule
+
+Work on **one task at a time**. After each task, run the relevant tests and inspect the diff. Do not begin the next stage until the stage's listed capability condition and the 4/5 real-Qwen practice benchmark both pass. Keep recoverable backups before autonomous writes, and keep the selected workspace as the boundary for unattended work.
+
+## Latest verification checkpoint
+
+- Actual local model: `qwen3:4b` through Ollama.
+- Fresh post-fix AgentRuntime practice benchmark: **5/5 passed**; each task ran in a temporary workspace and verified applied-file read-back plus actual `npm test` results.
+- Full test suite: **153 passed, 0 failed, 0 skipped**.
+- Direct Node syntax checks: **21/21 passed**.
+- Objective-analysis guard and behavior-aware acceptance evidence are covered by regression tests.
+- Electron's initial welcome screen is visibly rendered after the GPU fallback, with Ollama connected. A repeatable renderer crash (`0xC0000005`) was traced to immediately after the saved-task list was loaded following folder selection. The list is now lazy-loaded from the Resume button, and the folder dialog is unparented. The latest live selection test is still pending; direct AgentRuntime benchmark success does not prove full desktop workflow operation.

@@ -1,0 +1,126 @@
+{
+  "category": "multi_file_feature",
+  "status": "partially_completed",
+  "summary": "Proposal staged. Autonomous execution is taking over for file read-back and test verification.\n\nAutonomous execution: applied 2 file change(s); read-back verified 2 file(s). Checks: npm test: passed. Automatic repair attempts: 1. Acceptance verification: incomplete; unmet criteria remain unverified.",
+  "objective": {
+    "id": "7e4369f7-e7c1-4cec-ab54-8986d6dece5b",
+    "originalRequest": "Add an exported function average(values) in stats.js and re-export it from index.js. Add tests for empty, positive and mixed-number inputs. The average of an empty array should be zero. Preserve the existing sum function.",
+    "canonicalObjective": "Add an exported function average(values) in stats.js and re-export it from index.js. Add tests for empty, positive and mixed-number inputs. The average of an empty array should be zero. Preserve the existing sum function.",
+    "requirements": [
+      "Add an exported function average(values) in stats.js",
+      "Re-export the average function from stats.js to index.js",
+      "Add tests for empty inputs",
+      "Add tests for positive inputs",
+      "Add tests for mixed-number inputs",
+      "The average of an empty array should be zero",
+      "Preserve the existing sum function"
+    ],
+    "constraints": [
+      "Do not modify the existing sum function",
+      "The average function must be exported from stats.js",
+      "The average function must be re-exported from index.js",
+      "Tests must cover empty, positive, and mixed-number inputs",
+      "The average of an empty array must be zero"
+    ],
+    "exclusions": [
+      "Do not add new functions",
+      "Do not remove existing functions",
+      "Do not change the behavior of the existing sum function",
+      "Do not add tests for inputs other than empty, positive, and mixed-number",
+      "Do not change the test output or error messages"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "average-function-in-stats-js",
+        "description": "The stats.js file contains an exported function named average that takes an array of numbers as input",
+        "verification": "The stats.js file has a function named average with a parameter values that is an array of numbers",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "re-export-average-from-index-js",
+        "description": "The index.js file re-exports the average function from stats.js",
+        "verification": "The index.js file has a re-export statement for the average function from stats.js",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "tests-for-empty-inputs",
+        "description": "There exists a test case for empty input arrays",
+        "verification": "The test suite includes a test case where the input array is empty",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "tests-for-positive-inputs",
+        "description": "There exists a test case for positive input arrays",
+        "verification": "The test suite includes a test case where the input array contains positive numbers",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "tests-for-mixed-number-inputs",
+        "description": "There exists a test case for mixed-number input arrays",
+        "verification": "The test suite includes a test case where the input array contains a mix of positive and negative numbers",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "average-of-empty-array-is-zero",
+        "description": "The average function returns zero when given an empty array",
+        "verification": "The average function returns zero for an empty input array",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "preserve-existing-sum-function",
+        "description": "The sum function remains unchanged in stats.js",
+        "verification": "The sum function in stats.js has the same implementation as before the change",
+        "status": "pending",
+        "evidence": []
+      }
+    ],
+    "ambiguities": [],
+    "status": "ready",
+    "createdAt": "2026-12-26T03:56:02.195Z",
+    "updatedAt": "2026-12-26T03:56:09.380Z"
+  },
+  "questions": [],
+  "elapsed_ms": 19930,
+  "independentlyCorrect": true,
+  "testsCoverRequirements": false,
+  "moduleLoadError": null,
+  "testExitCode": 0,
+  "testOutput": "✔ sum adds values (0.493ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 70.9763\n",
+  "applied": [
+    "stats.js",
+    "index.js"
+  ],
+  "checks": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "passed": true,
+      "timedOut": false,
+      "cancelled": false,
+      "output": "\n> test\n> node --test\n\n✔ sum adds values (0.4428ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 66.2588\n"
+    }
+  ],
+  "sourceFiles": {
+    "stats.js": "function sum(values) { return values.reduce((total, value) => total + value, 0); }\nfunction average(values) { return values.length ? values.reduce((total, value) => total + value, 0) / values.length : 0; }\nmodule.exports = { sum, average };\n",
+    "index.js": "const { sum, average } = require(\"./stats\");\nmodule.exports = { sum, average };\n",
+    "stats.test.js": "const test = require(\"node:test\"); const assert = require(\"node:assert/strict\"); const { sum } = require(\"./\"); test(\"sum adds values\", () => assert.equal(sum([2, 3]), 5));\n"
+  },
+  "unmetCriteria": [
+    {
+      "id": "re-export-average-from-index-js",
+      "status": "unverified",
+      "description": "The index.js file re-exports the average function from stats.js"
+    },
+    {
+      "id": "average-of-empty-array-is-zero",
+      "status": "unverified",
+      "description": "The average function returns zero when given an empty array"
+    }
+  ]
+}

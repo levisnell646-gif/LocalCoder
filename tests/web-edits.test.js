@@ -1,0 +1,37 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs/promises')
+const path=require('node:path')
+const editor=require('../scripts/web-edits.cjs')
+async function setup(t){
+ const root=await fs.mkdtemp(path.join(__dirname,'..','.editor-test-'))
+ t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ return {root,edit:editor(root,async()=> 'Proposed')}
+}
+test('browser writes require a single-use draft, preserve backups and detect stale content',async t=>{
+ const {root,edit}=await setup(t)
+ const file='projects/demo.txt',target=path.join(root,file)
+ const initial=await edit({action:'create',file,instruction:'example'})
+ await assert.rejects(fs.access(target))
+ const save={action:'save',ticket:initial.ticket,content:'First'}
+ const result=await edit(save)
+ assert.ok(result.snapshot)
+ await assert.rejects(edit(save))
+ await assert.rejects(edit({action:'create',file}))
+ const next=await edit({action:'edit',file})
+ assert.equal(next.before,'First')
+ await edit({action:'save',ticket:next.ticket,content:'Second'})
+ assert.equal(await fs.readFile(target,'utf8'),'Second')
+ const stale=await edit({action:'edit',file})
+ await fs.writeFile(target,'External')
+ await assert.rejects(edit({...save,ticket:stale.ticket}),/changed/)
+ assert.equal(await fs.readFile(target,'utf8'),'External')
+})
+test('editor rejects unsafe destinations and discarded proposals',async t=>{
+ const {edit}=await setup(t)
+ for(const file of ['../a.js','C:/a.txt','.env','tests/a.js','src/demo.test.js','package.json','src/permissions/x.js','src/a.js:stream','CON.txt','.web-recovery/item.txt'])
+   await assert.rejects(edit({action:'create',file}))
+ const {ticket}=await edit({action:'create',file:'demo.txt'})
+ await edit({action:'discard',ticket})
+ await assert.rejects(edit({action:'save',ticket,content:'No'}))
+})

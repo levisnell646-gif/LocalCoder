@@ -1,0 +1,166 @@
+{
+  "category": "multi_file_feature",
+  "status": "partially_completed",
+  "summary": "Stopped at the configured iteration limit before all acceptance criteria were verified.\n\nAutonomous execution: applied 4 file change(s); read-back verified 4 file(s). Checks: npm test: passed; npm test: failed. Automatic repair attempts: 2. Acceptance verification: incomplete; unmet criteria remain unverified.",
+  "objective": {
+    "id": "57a325e3-ac6a-4cad-9be9-09152cbe6460",
+    "originalRequest": "Add an exported function average(values) in stats.js and re-export it from index.js. Add tests for empty input, all-positive numeric input, and mixed-sign numeric input containing both a positive and a negative number. The average of an empty array should be zero. Preserve the existing sum function.",
+    "canonicalObjective": "Add an exported function average(values) in stats.js and re-export it from index.js. Add tests for empty input, all-positive numeric input, and mixed-sign numeric input containing both a positive and a negative number. The average of an empty array should be zero. Preserve the existing sum function.",
+    "requirements": [
+      "Add an exported function average(values) to stats.js",
+      "Re-export the average function from stats.js to index.js",
+      "Add tests for empty input to the average function",
+      "Add tests for all-positive numeric input to the average function",
+      "Add tests for mixed-sign numeric input containing both a positive and a negative number to the average function",
+      "The average of an empty array should be zero",
+      "Preserve the existing sum function"
+    ],
+    "constraints": [
+      "Do not include numeric input/output examples unless the exact number appears in the original request",
+      "For generalized behavior such as even/odd handling, describe the general rule rather than choosing sample integers"
+    ],
+    "exclusions": [
+      "Do not invent specific numeric inputs or outputs",
+      "Do not invent specific sample values",
+      "Do not invent test cases",
+      "Do not invent filenames",
+      "Do not invent test names",
+      "Do not invent error messages",
+      "Do not invent expected/actual values",
+      "Do not invent observations"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "1",
+        "description": "The average function is exported from stats.js",
+        "verification": "The stats.js file contains an exported function named average with a parameter values",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "2",
+        "description": "The average function is re-exported from stats.js to index.js",
+        "verification": "The index.js file contains an import statement for the average function from stats.js and exports it",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "3",
+        "description": "Tests exist for empty input to the average function",
+        "verification": "The test suite includes a test case where the average function is called with an empty array and returns zero",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "4",
+        "description": "Tests exist for all-positive numeric input to the average function",
+        "verification": "The test suite includes a test case where the average function is called with an array of positive numbers and returns the correct average",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "5",
+        "description": "Tests exist for mixed-sign numeric input containing both a positive and a negative number to the average function",
+        "verification": "The test suite includes a test case where the average function is called with an array containing both positive and negative numbers and returns the correct average",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "6",
+        "description": "The average of an empty array is zero",
+        "verification": "The average function returns zero when called with an empty array",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "id": "7",
+        "description": "The existing sum function is preserved",
+        "verification": "The sum function remains unchanged in stats.js",
+        "status": "pending",
+        "evidence": []
+      }
+    ],
+    "ambiguities": [],
+    "status": "ready",
+    "createdAt": "2026-12-26T04:13:48.775Z",
+    "updatedAt": "2026-12-26T04:14:03.281Z"
+  },
+  "questions": [],
+  "elapsed_ms": 67761,
+  "independentlyCorrect": false,
+  "testsCoverRequirements": false,
+  "moduleLoadError": null,
+  "testExitCode": 1,
+  "testOutput": "✔ sum adds values (0.4786ms)\n✖ average returns zero for empty array (0.1612ms)\n✖ average returns correct value for positive numbers (0.0595ms)\n✖ average returns correct value for mixed signs (0.0516ms)\nℹ tests 4\nℹ suites 0\nℹ pass 1\nℹ fail 3\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 71.589\n\n✖ failing tests:\n\ntest at stats.test.js:2:1\n✖ average returns zero for empty array (0.1612ms)\n  TypeError [Error]: average is not a function\n      at TestContext.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-cVF0ej\\stats.test.js:2:65)\n      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)\n      at Test.run (node:internal/test_runner/test:1446:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)\n      at Test.postRun (node:internal/test_runner/test:1588:19)\n      at Test.run (node:internal/test_runner/test:1511:12)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3)\n\ntest at stats.test.js:3:1\n✖ average returns correct value for positive numbers (0.0595ms)\n  TypeError [Error]: average is not a function\n      at TestContext.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-cVF0ej\\stats.test.js:3:79)\n      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)\n      at Test.run (node:internal/test_runner/test:1446:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)\n      at Test.postRun (node:internal/test_runner/test:1588:19)\n      at Test.run (node:internal/test_runner/test:1511:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)\n\ntest at stats.test.js:4:1\n✖ average returns correct value for mixed signs (0.0516ms)\n  TypeError [Error]: average is not a function\n      at TestContext.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-cVF0ej\\stats.test.js:4:74)\n      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)\n      at Test.run (node:internal/test_runner/test:1446:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)\n      at Test.postRun (node:internal/test_runner/test:1588:19)\n      at Test.run (node:internal/test_runner/test:1511:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)\n",
+  "applied": [
+    "stats.js",
+    "index.js",
+    "stats.test.js"
+  ],
+  "checks": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "passed": true,
+      "timedOut": false,
+      "cancelled": false,
+      "output": "\n> test\n> node --test\n\n✔ sum adds values (0.7165ms)\n✔ average returns zero for empty array (0.097ms)\n✔ average returns correct value for positive numbers (0.057ms)\n✔ average returns correct value for mixed signs (0.0433ms)\nℹ tests 4\nℹ suites 0\nℹ pass 4\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 69.1676\n"
+    },
+    {
+      "command": "npm test",
+      "exitCode": 1,
+      "passed": false,
+      "timedOut": false,
+      "cancelled": false,
+      "output": "\n> test\n> node --test\n\n✔ sum adds values (0.4811ms)\n✖ average returns zero for empty array (0.1888ms)\n✖ average returns correct value for positive numbers (0.0619ms)\n✖ average returns correct value for mixed signs (0.052ms)\nℹ tests 4\nℹ suites 0\nℹ pass 1\nℹ fail 3\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 67.1044\n\n✖ failing tests:\n\ntest at stats.test.js:2:1\n✖ average returns zero for empty array (0.1888ms)\n  TypeError [Error]: average is not a function\n      at TestContext.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-cVF0ej\\stats.test.js:2:65)\n      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)\n      at Test.run (node:internal/test_runner/test:1446:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)\n      at Test.postRun (node:internal/test_runner/test:1588:19)\n      at Test.run (node:internal/test_runner/test:1511:12)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3)\n\ntest at stats.test.js:3:1\n✖ average returns correct value for positive numbers (0.0619ms)\n  TypeError [Error]: average is not a function\n      at TestContext.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-cVF0ej\\stats.test.js:3:79)\n      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)\n      at Test.run (node:internal/test_runner/test:1446:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)\n      at Test.postRun (node:internal/test_runner/test:1588:19)\n      at Test.run (node:internal/test_runner/test:1511:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)\n\ntest at stats.test.js:4:1\n✖ average returns correct value for mixed signs (0.052ms)\n  TypeError [Error]: average is not a function\n      at TestContext.<anonymous> (C:\\Users\\levis\\Documents\\AI-Workspace\\LocalCoder-main\\.localcoder-multifile-cVF0ej\\stats.test.js:4:74)\n      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)\n      at Test.run (node:internal/test_runner/test:1446:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)\n      at Test.postRun (node:internal/test_runner/test:1588:19)\n      at Test.run (node:internal/test_runner/test:1511:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)\n"
+    }
+  ],
+  "coverageGate": {
+    "requested": true,
+    "attempted": true,
+    "status": "test_changes_proposed",
+    "originalProposalPaths": [
+      "stats.js",
+      "index.js"
+    ],
+    "testFilesDiscovered": [
+      "stats.test.js"
+    ],
+    "resultStatus": "awaiting_approval",
+    "proposedPaths": [
+      "stats.test.js"
+    ]
+  },
+  "sourceFiles": {
+    "stats.js": "function sum(values) { return values.reduce((total, value) => total + value, 0); }\nfunction average(values) { return values.length === 0 ? 0 : values.reduce((total, value) => total + value, 0) / values.length; }\nmodule.exports = { sum, average };\n",
+    "index.js": "const { sum } = require(\"./stats\");\nmodule.exports = { sum };\n",
+    "stats.test.js": "const test = require(\"node:test\"); const assert = require(\"node:assert/strict\"); const { sum, average } = require(\"./\"); test(\"sum adds values\", () => assert.equal(sum([2, 3]), 5));\ntest(\"average returns zero for empty array\", () => assert.equal(average([]), 0));\ntest(\"average returns correct value for positive numbers\", () => assert.equal(average([1, 2, 3]), 2));\ntest(\"average returns correct value for mixed signs\", () => assert.equal(average([-1, 0, 1]), 0));\n"
+  },
+  "unmetCriteria": [
+    {
+      "id": "2",
+      "status": "unverified",
+      "description": "The average function is re-exported from stats.js to index.js"
+    },
+    {
+      "id": "3",
+      "status": "unverified",
+      "description": "Tests exist for empty input to the average function"
+    },
+    {
+      "id": "4",
+      "status": "unverified",
+      "description": "Tests exist for all-positive numeric input to the average function"
+    },
+    {
+      "id": "5",
+      "status": "unverified",
+      "description": "Tests exist for mixed-sign numeric input containing both a positive and a negative number to the average function"
+    },
+    {
+      "id": "6",
+      "status": "unverified",
+      "description": "The average of an empty array is zero"
+    }
+  ]
+}

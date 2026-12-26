@@ -1,0 +1,114 @@
+{
+  "category": "architecture_explanation",
+  "status": "partially_completed",
+  "elapsed_ms": 12032,
+  "summary": "The request path for GET /users?id=u-1 is handled by app.js through router.js and users.js. The not-found result occurs when the storage system does not have a user with ID 'u-1'.\n\nLocalCoder could not verify every acceptance criterion, so this task remains incomplete.",
+  "hasRequestFlow": false,
+  "hasResultPaths": false,
+  "noChanges": true,
+  "unmetCriteria": [
+    {
+      "id": "2",
+      "description": "The not-found result for the request is described in terms of the expected behavior when the requested user ID 'u-1' is not present in the storage system",
+      "status": "unverified",
+      "evidence": "const { routeRequest } = require(\"./router\");",
+      "evidenceObserved": false,
+      "evidenceReused": false
+    }
+  ],
+  "modelMetrics": {
+    "model": "qwen3:4b",
+    "contextTokens": 8192,
+    "requestCount": 6,
+    "wallMs": 11973,
+    "promptTokens": 10674,
+    "generatedTokens": 931,
+    "samples": [
+      {
+        "model": "qwen3:4b",
+        "wallMs": 4898,
+        "loadMs": 5,
+        "promptTokens": 571,
+        "promptEvalMs": 45,
+        "generatedTokens": 422,
+        "generationMs": 4706,
+        "tokensPerSecond": 89.67,
+        "promptChars": 3078,
+        "responseChars": 1810,
+        "contextTokens": 8192,
+        "doneReason": "stop"
+      },
+      {
+        "model": "qwen3:4b",
+        "wallMs": 732,
+        "loadMs": 4,
+        "promptTokens": 2009,
+        "promptEvalMs": 186,
+        "generatedTokens": 32,
+        "generationMs": 433,
+        "tokensPerSecond": 73.87,
+        "promptChars": 9994,
+        "responseChars": 87,
+        "contextTokens": 8192,
+        "doneReason": "stop"
+      },
+      {
+        "model": "qwen3:4b",
+        "wallMs": 734,
+        "loadMs": 5,
+        "promptTokens": 2060,
+        "promptEvalMs": 197,
+        "generatedTokens": 34,
+        "generationMs": 395,
+        "tokensPerSecond": 86.16,
+        "promptChars": 10068,
+        "responseChars": 91,
+        "contextTokens": 8192,
+        "doneReason": "stop"
+      },
+      {
+        "model": "qwen3:4b",
+        "wallMs": 2011,
+        "loadMs": 5,
+        "promptTokens": 1650,
+        "promptEvalMs": 207,
+        "generatedTokens": 147,
+        "generationMs": 1662,
+        "tokensPerSecond": 88.47,
+        "promptChars": 7877,
+        "responseChars": 530,
+        "contextTokens": 8192,
+        "doneReason": "stop"
+      },
+      {
+        "model": "qwen3:4b",
+        "wallMs": 1788,
+        "loadMs": 5,
+        "promptTokens": 2011,
+        "promptEvalMs": 106,
+        "generatedTokens": 148,
+        "generationMs": 1661,
+        "tokensPerSecond": 89.12,
+        "promptChars": 9461,
+        "responseChars": 534,
+        "contextTokens": 8192,
+        "doneReason": "stop"
+      },
+      {
+        "model": "qwen3:4b",
+        "wallMs": 1810,
+        "loadMs": 5,
+        "promptTokens": 2373,
+        "promptEvalMs": 105,
+        "generatedTokens": 148,
+        "generationMs": 1682,
+        "tokensPerSecond": 88,
+        "promptChars": 11049,
+        "responseChars": 534,
+        "contextTokens": 8192,
+        "doneReason": "stop"
+      }
+    ]
+  },
+  "model": "qwen3:4b"
+}

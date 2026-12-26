@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Calculator</title>
+    <style>
+        body {
+            background-color: #121212;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 10px;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .calculator {
+            background-color: #1e1e1e;
+            border-radius: 10px;
+            padding: 15px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            width: 300px;
+            margin: 0 auto;
+        }
+        .display {
+            background-color: #2d2d2d;
+            color: #e0e0e0;
+            font-size: 24px;
+            font-weight: bold;
+            padding: 10px 15px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            text-align: right;
+            min-height: 50px;
+        }
+        .buttons {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-top: 5px;
+        }
+        .button {
+            background-color: #2d2d2d;
+            color: #e0e0e0;
+            border: none;
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 18px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .button:hover {
+            background-color: #3a3a3a;
+        }
+        .button:active {
+            background-color: #222222;
+        }
+        .button:disabled {
+            background-color: #444444;
+            cursor: not-allowed;
+        }
+        .button.clear {
+            background-color: #444444;
+        }
+        .button.equal {
+            background-color: #555555;
+        }
+        .button.operator {
+            background-color: #333333;
+        }
+        .button.number {
+            background-color: #2d2d2d;
+        }
+        .history {
+            background-color: #2d2d2d;
+            color: #e0e0e0;
+            font-size: 14px;
+            padding: 5px;
+            border-radius: 5px;
+            margin-top: 5px;
+            max-height: 100px;
+            overflow-y: auto;
+        }
+        .history-item {
+            padding: 2px 5px;
+            margin: 2px 0;
+            border-bottom: 1px solid #333;
+        }
+        .history-item:last-child {
+            border-bottom: none;
+        }
+        .history-item.error {
+            color: #ff5555;
+        }
+        .history-item.success {
+            color: #4caf50;
+        }
+    </style>
+</head>
+<body>
+    <div class="calculator">
+        <div class="display" id="display"></div>
+        <div class="buttons" id="buttons-container"></div>
+        <div class="history" id="history-container"></div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const display = document.getElementById('display');
+            const buttonsContainer = document.getElementById('buttons-container');
+            const historyContainer = document.getElementById('history-container');
+
+            // Initialize history
+            let history = [];
+
+            // Create buttons
+            const createButtons = () => {
+                const buttons = [];
+                const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+                const operators = ['+', '-', '*', '/'];
+                const decimals = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+
+                // Create number buttons
+                numbers.forEach(num => {
+                    const button = document.createElement('button');
+                    button.textContent = num;
+                    button.className = 'button number';
+                    button.addEventListener('click', () => handleNumberClick(num));
+                    buttons.push(button);
+                });
+
+                // Create decimal buttons
+                decimals.forEach(dec => {
+                    const button = document.createElement('button');
+                    button.textContent = dec;
+                    button.className = 'button number';
+                    button.addEventListener('click', () => handleDecimalClick(dec));
+                    buttons.push(button);
+                });
+
+                // Create operator buttons
+                operators.forEach(op => {
+                    const button = document.createElement('button');
+                    button.textContent = op;
+                    button.className = 'button operator';
+                    button.addEventListener('click', () => handleOperatorClick(op));
+                    buttons.push(button);
+                });
+
+                // Create clear button
+                const clearButton = document.createElement('button');
+                clearButton.textContent = 'C';
+                clearButton.className = 'button clear';
+                clearButton.addEventListener('click', handleClear);
+                buttons.push(clearButton);
+
+                // Create equal button
+                const equalButton = document.createElement('button');
+                equalButton.textContent = '=';
+                equalButton.className = 'button equal';
+                equalButton.addEventListener('click', handleEqual);
+                buttons.push(equalButton);
+
+                // Add buttons to container
+                buttonsContainer.innerHTML = buttons.map(b => b.outerHTML).join('');
+            };
+
+            // Handle number click
+            const handleNumberClick = (num) => {
+                const currentDisplay = display.textContent.trim();
+                const displayValue = currentDisplay || '';
+                const newValue = displayValue + num;
+                display.textContent = newValue;
+            };
+
+            // Handle decimal click
+            const handleDecimalClick = (dec) => {
+                const currentDisplay = display.textContent.trim();
+                const displayValue = currentDisplay || '';
+                if (!displayValue.includes('.')) {
+                    display.textContent = displayValue + dec;
+                }
+            };
+
+            // Handle operator click
+            const handleOperatorClick = (op) => {
+                const currentDisplay = display.textContent.trim();
+                const displayValue = currentDisplay || '';
+                if (displayValue) {
+                    // Add operator to display
+                    display.textContent = displayValue + op;
+                }
+            };
+
+            // Handle clear
+            const handleClear = () => {
+                display.textContent = '';
+            };
+
+            // Handle equal
+            const handleEqual = () => {
+                const currentDisplay = display.textContent.trim();
+                const displayValue = currentDisplay || '';
+                if (displayValue) {
+                    try {
+                        // Replace eval with custom calculation
+                        let expression = displayValue;
+                        let result = calculate(expression);
+                        display.textContent = result;
+                        history.push({
+                            expression: expression,
+                            result: result
+                        });
+                        // Add to history
+                        const historyItem = document.createElement('div');
+                        historyItem.className = 'history-item success';
+                        historyItem.textContent = `${expression} = ${result}`;
+                        historyContainer.appendChild(historyItem);
+                    } catch (error) {
+                        display.textContent = 'Error';
+                        history.push({
+                            expression: displayValue,
+                            error: error.message
+                        });
+                        const historyItem = document.createElement('div');
+                        historyItem.className = 'history-item error';
+                        historyItem.textContent = `Error: ${error.message}`;
+                        historyContainer.appendChild(historyItem);
+                    }
+                }
+            };
+
+            // Custom calculation function
+            const calculate = (expression) => {
+                // Split the expression into tokens
+                const tokens = expression.split(/\s+/);
+                // Parse tokens
+                let stack = [];
+                let currentNumber = '';
+                let operator = '+';
+                let result = 0;
+
+                for (const token of tokens) {
+                    if (token === '') continue;
+                    if (token === '+' || token === '-' || token === '*' || token === '/') {
+                        if (currentNumber !== '') {
+                            result = parseFloat(currentNumber);
+                            stack.push(result);
+                            currentNumber = '';
+                        }
+                        operator = token;
+                    } else {
+                        currentNumber += token;
+                    }
+                }
+                // Handle last number
+                if (currentNumber !== '') {
+                    result = parseFloat(currentNumber);
+                    stack.push(result);
+                }
+
+                // Evaluate the stack
+                let finalResult = 0;
+                for (const value of stack) {
+                    finalResult = value;
+                }
+                return finalResult;
+            };
+
+            // Initialize the calculator
+            createButtons();
+        });
+    </script>
+</body>
+</html>

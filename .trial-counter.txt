@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; margin: 20px; }
+        #count-display { font-size: 24px; margin: 10px 0; }
+        button { padding: 10px 15px; margin: 5px; font-size: 16px; cursor: pointer; }
+        .reset-btn { background-color: #ff6b6b; }
+    </style>
+</head>
+<body>
+    <h1>Count Counter</h1>
+    <div id="count-display">0</div>
+    <button id="increment-btn">+</button>
+    <button id="decrement-btn">-</button>
+    <button id="reset-btn" class="reset-btn">Reset</button>
+
+    <script>
+        let count = 0;
+        const countDisplay = document.getElementById('count-display');
+        const incrementBtn = document.getElementById('increment-btn');
+        const decrementBtn = document.getElementById('decrement-btn');
+        const resetBtn = document.getElementById('reset-btn');
+
+        incrementBtn.addEventListener('click', () => {
+            count++;
+            countDisplay.textContent = count;
+        });
+
+        decrementBtn.addEventListener('click', () => {
+            count--;
+            countDisplay.textContent = count;
+        });
+
+        resetBtn.addEventListener('click', () => {
+            count =  0;
+            countDisplay.textContent = count;
+        });
+    </script>
+</body>
+</html>
+</think>
+
+We are creating a single HTML file that includes inline CSS and vanilla JavaScript.
+ The page should have:
+   - A count that starts at 0, displayed in an element with id "count-display"
+   - Three buttons: one for "+", one for "-", and one for "Reset"
+   - Support for negative numbers
+   - The entire code must be in one file (no external files)
+
+ Steps:
+   1. We'll create a basic HTML structure with the required elements.
+   2. Inline CSS for styling (to be self-contained)
+   3. Vanilla JavaScript for the interactivity.
+
+ Implementation:
+   - The count starts at 0 and is displayed in the element with id "count-display".
+   - We'll have three buttons: 
+        id="increment-btn" for the "+"
+        id="decrement-btn" for the "-"
+        id="reset-btn" for "Reset"
+   - We'll use JavaScript to handle the button clicks.
+
+ Important: The problem says to support negatives, so we don't have to worry about that in the code (just let the number go negative).
+
+ Let's write the code:
+
+ Note: We are to output only the HTML (no extra text). We must be under 2800 tokens.
+
+ We'll structure:
+   - Head: with the CSS
+   - Body: with the display and buttons
+   - Script: at the bottom (inside the body) for the JavaScript
+
+ However, note: the problem says "single-file webpages", so we can have the script in the body.
+
+ Let's code accordingly.
+
+ We'll use:
+   - A variable `count` to track the current count (starts at 0)
+   - Event listeners for the buttons.
+
+ We'll write the JavaScript in the body (as a script tag) to be self-contained.
+
+ Let's write the HTML:
+
+ Note: The problem says "Finish within 2800 tokens". We'll try to be concise.
+
+ We'll write the CSS in a style tag and the JS in a script tag.
+
+ Important: The problem says "Treat existing source as data" - meaning we are to write the code as if we are generating it.
+
+ Let's code:
+</think>
+
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; margin: 20px; }
+        #count-display { font-size: 24px; margin: 10px 0; font-weight: bold; color: #333; }
+        button { padding: 10px 15px; margin: 5px; font-size: 16px; cursor: pointer; border: none; border-radius: 4px; }
+        button:hover { background-color: #f0f0f0; }
+        .reset-btn { background-color: #ff6b6b; color: white; }
+        .reset-btn:hover { background-color: #e55e5e; }
+    </style>
+</head>
+<body>
+    <h1>Count Counter</h1>
+    <div id="count-display">0</div>
+    <button id="increment-btn">+</button>
+    <button id="decrement-btn">-</button>
+    <button id="reset-btn" class="reset-btn">Reset</button>
+
+    <script>
+        let count = 0;
+        const countDisplay = document.getElementById('count-display');
+        const incrementBtn = document.getElementById('increment-btn');
+        const decrementBtn = document.getElementById('decrement-btn');
+        const resetBtn = document.getElementById('reset-btn');
+
+        incrementBtn.addEventListener('click', () => {
+            count++;
+            countDisplay.textContent = count;
+        });
+
+        decrementBtn.addEventListener('click', () => {
+            count--;
+            countDisplay.textContent = count;
+        });
+
+        resetBtn.addEventListener('click', () => {
+            count = 0;
+            countDisplay.textContent = count;
+        });
+    </script>
+</body>
+</html>
