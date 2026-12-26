@@ -286,28 +286,36 @@ function buildDockerRunArgs({ image, snapshot, containerName, cidfile, program, 
 }
 
 class SandboxRunner {
-  constructor({ image = process.env.LOCALCODER_SANDBOX_IMAGE, spawnImpl = spawn, limits = LIMITS, dockerHost = process.env.DOCKER_HOST } = {}) {
+  constructor({ image = process.env.LOCALCODER_SANDBOX_IMAGE, spawnImpl = spawn, limits = LIMITS, dockerHost = process.env.DOCKER_HOST, dockerContext = process.env.DOCKER_CONTEXT } = {}) {
     this.image = image;
     this.spawnImpl = spawnImpl;
     this.dockerHost = dockerHost;
+    this.dockerContext = dockerContext;
     this.limits = { ...LIMITS, ...limits };
   }
 
   async inspectDocker(signal) {
-    let endpoint = this.dockerHost;
-    if (!endpoint) {
+    let endpoint = null;
+    if (typeof this.dockerContext === "string" && this.dockerContext.trim()) {
+      // Docker documents DOCKER_CONTEXT as taking precedence over DOCKER_HOST.
+      const rawContext = await runCheckedDocker(this.spawnImpl, ["context", "inspect", this.dockerContext], { timeoutMs: 10000, signal });
+      let contexts;
+      try { contexts = JSON.parse(rawContext); } catch { throw new Error("Docker returned an invalid context description."); }
+      endpoint = Array.isArray(contexts) ? contexts[0]?.Endpoints?.docker?.Host : null;
+    } else if (typeof this.dockerHost === "string" && this.dockerHost.trim()) {
+      endpoint = this.dockerHost;
+    } else {
       const rawContext = await runCheckedDocker(this.spawnImpl, ["context", "inspect"], { timeoutMs: 10000, signal });
       let contexts;
       try { contexts = JSON.parse(rawContext); } catch { throw new Error("Docker returned an invalid context description."); }
       endpoint = Array.isArray(contexts) ? contexts[0]?.Endpoints?.docker?.Host : null;
     }
     if (!validateLocalDockerEndpoint(endpoint)) {
-      throw new Error("LocalCoder application isolation requires a local Docker endpoint (Unix socket, Windows named pipe, or loopback TCP). Remote Docker contexts are not supported.");
+      throw new Error("LocalCoder application isolation requires the active Docker endpoint to be local (Unix socket, Windows named pipe, or loopback TCP). Remote Docker contexts are not supported.");
     }
     const osType = await runCheckedDocker(this.spawnImpl, ["info", "--format", "{{.OSType}}"], { timeoutMs: 10000, signal });
     if (osType.toLowerCase() !== "linux") throw new Error("LocalCoder application isolation requires a Linux-container Docker engine. No host-execution fallback is available.");
   }
-
   async inspectImage(image, signal) {
     const raw = await runCheckedDocker(this.spawnImpl, ["image", "inspect", "--format", "{{json .RepoDigests}}", image], { timeoutMs: 10000, signal });
     let digests;
