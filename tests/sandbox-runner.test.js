@@ -8,11 +8,39 @@ const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const {
   SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence,
-  normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, buildDockerRunArgs, assertSameFileIdentity
+  normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, buildDockerRunArgs, assertSameFileIdentity, normalizeAcceptanceOracle
 } = require("../src/agent/sandbox-runner");
 const { ToolExecutor } = require("../src/agent/tool-executor");
 
 const IMAGE = "registry.example/localcoder-node@sha256:" + "a".repeat(64);
+
+function makeTestOracle(assertions) {
+  if (!Array.isArray(assertions) || assertions.length === 0) return null;
+  const applicationAssertions = assertions.map((item, index) => ({
+    id: "APP-" + (index + 1), criterionId: "AC-TEST", type: item.type, value: item.value
+  }));
+  const expectedText = applicationAssertions.map(item => String(item.value)).filter(Boolean).join(" and ");
+  const payload = {
+    version: 1,
+    originalRequest: "The test task explicitly requires " + expectedText,
+    canonicalObjective: "Verify the explicit observable behavior requested by the test.",
+    criteria: [{ id: "AC-TEST", description: "The task's explicit observable behavior.", verification: "Compare expected output with the completed application run." }],
+    applicationAssertions
+  };
+  return {
+    ...payload,
+    digest: crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex"),
+    selectedAssertionIds: applicationAssertions.map(item => item.id)
+  };
+}
+function runScenario(runner, options) {
+  return runner.run({
+    ...options,
+    acceptanceOracle: options.acceptanceOracle === undefined
+      ? makeTestOracle(options.assertions || [])
+      : options.acceptanceOracle
+  });
+}
 
 function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///var/run/docker.sock", digests, volumes = null, hang = false, exitCode = 0, outputBeforeHang = "", onRunStart, stdinError = false } = {}) {
   const calls = [];
@@ -157,10 +185,32 @@ test("runner rejects remote Docker contexts before image inspection", async () =
   const docker = fakeDocker({ dockerHost: "ssh://remote-host" });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /active Docker endpoint to be local/);
+    await assert.rejects(runScenario(runner, { root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /active Docker endpoint to be local/);
     assert.equal(docker.calls.some(item => item.args[0] === "info"), false);
     assert.equal(docker.calls.some(item => item.args[0] === "image"), false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("runner rejects tampered or mismatched pre-implementation application oracles", () => {
+  const assertions = [{ type: "stdout_contains", value: "READY" }];
+  const oracle = makeTestOracle(assertions);
+  const accepted = normalizeAcceptanceOracle(oracle, assertions);
+  assert.equal(accepted.digest, oracle.digest);
+  assert.deepEqual(accepted.selectedAssertionIds, ["APP-1"]);
+  assert.throws(() => normalizeAcceptanceOracle({ ...oracle, originalRequest: "different task" }, assertions), /digest does not match/);
+  assert.throws(() => normalizeAcceptanceOracle(oracle, [{ type: "stdout_contains", value: "NOT READY" }]), /differs from its frozen/);
+  assert.throws(() => normalizeAcceptanceOracle({ ...oracle, selectedAssertionIds: ["APP-UNKNOWN"] }, assertions), /differs from its frozen/);
+});
+
+test("matching output without a frozen oracle is diagnostic and never acceptance", () => {
+  const assertions = [{ type: "stdout_contains", value: "READY" }];
+  const result = evaluateAssertions(assertions, {
+    exitCode: 0, stdout: "READY", stderr: "", stdoutTruncated: false, stderrTruncated: false
+  });
+  assert.equal(result.processSucceeded, true);
+  assert.equal(result.acceptanceVerified, false);
+  assert.equal(result.acceptanceOracleDigest, null);
+  assert.match(result.reason, /No matching pre-implementation/);
 });
 
 test("concurrent scenarios keep their verified Docker endpoints isolated", async () => {
@@ -187,13 +237,13 @@ test("concurrent runs keep launch and cleanup pinned to their own captured endpo
   const docker = fakeDocker();
   const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, dockerHost: "unix:///var/run/docker-a.sock" });
   try {
-    const runA = runner.run({
+    const runA = runScenario(runner, {
       root: roots[0], program: "node", args: ["src/app.js"], timeoutMs: 1000,
       assertions: [{ type: "stdout_contains", value: "app stdout" }],
       approve: async () => true
     });
     runner.dockerHost = "unix:///var/run/docker-b.sock";
-    const runB = runner.run({
+    const runB = runScenario(runner, {
       root: roots[1], program: "node", args: ["src/app.js"], timeoutMs: 1000,
       assertions: [{ type: "stdout_contains", value: "app stdout" }],
       approve: async () => true
@@ -230,7 +280,7 @@ test("post-discovery Docker commands pin the verified local endpoint", async () 
   const root = await makeWorkspace(), docker = fakeDocker();
   const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
   try {
-    await runner.run({ root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => true });
+    await runScenario(runner, { root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => true });
     const calls = docker.calls.filter(call => call.args[0] !== "context");
     assert.ok(calls.length >= 3);
     assert.ok(calls.every(call => call.rawArgs?.[0] === "--host" && call.rawArgs?.[1] === "unix:///var/run/docker.sock"));
@@ -246,7 +296,7 @@ test("approval binds execution to frozen copies of arguments and staged files", 
   let approved;
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    const pending = runner.run({
+    const pending = runScenario(runner, {
       root, program: "node", args, proposedFiles: staged, timeoutMs: 1000,
       assertions: [{ type: "stdout_contains", value: "app stdout" }],
       approve: async details => {
@@ -289,7 +339,7 @@ test("declined or cancelled snapshot approval never launches a container", async
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: declined.spawnImpl });
     await assert.rejects(
-      runner.run({ root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => false }),
+      runScenario(runner, { root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => false }),
       /did not approve this exact application snapshot/
     );
     assert.equal(declined.calls.some(call => call.args[0] === "run"), false);
@@ -311,7 +361,7 @@ test("SandboxRunner refuses execution without callable native approval", async (
   const root = await makeWorkspace(), docker = fakeDocker();
   const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
   try {
-    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /callable native per-scenario approval/);
+    await assert.rejects(runScenario(runner, { root, program: "node", args: ["app.js"], timeoutMs: 1000 }), /callable native per-scenario approval/);
     assert.equal(docker.calls.length, 0);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
@@ -340,13 +390,12 @@ test("application expected-behavior assertions are bounded and deterministic", (
   const checks = normalizeAssertions([
     { type: "exit_code", value: 0 },
     { type: "stdout_contains", value: "ready" },
-    { type: "stderr_equals", value: "" }
   ]);
   const evaluated = evaluateAssertions(checks, {
     exitCode: 0, stdout: "ready\n", stderr: "", stdoutTruncated: false, stderrTruncated: false
-  });
+  }, makeTestOracle(checks));
   assert.equal(evaluated.acceptanceVerified, true);
-  assert.equal(evaluated.assertionResults.length, 3);
+  assert.equal(evaluated.assertionResults.length, 2);
   assert.throws(() => normalizeAssertions([{ type: "exec", value: 0 }]), /Invalid application assertion/);
   assert.throws(() => normalizeAssertions([{ type: "stdout_equals", value: "x".repeat(8193) }]), /NUL-free string/);
   assert.throws(() => normalizeAssertions([{ type: "stdout_contains", value: "bad\0value" }]), /NUL-free string/);
@@ -367,13 +416,13 @@ test("application expected-behavior assertions are bounded and deterministic", (
   ]) {
     const failed = evaluateAssertions(checks, {
       ...failure, stdout: "ready\\n", stderr: "", stdoutTruncated: false, stderrTruncated: false
-    });
+    }, makeTestOracle(checks));
     assert.equal(failed.processSucceeded, false);
     assert.equal(failed.acceptanceVerified, false);
   }
   const exitOnly = evaluateAssertions([{ type: "exit_code", value: 0 }], {
     exitCode: 0, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false
-  });
+  }, makeTestOracle([{ type: "exit_code", value: 0 }]));
   assert.equal(exitOnly.processSucceeded, true);
   assert.equal(exitOnly.acceptanceVerified, false);
   assert.match(exitOnly.reason, /Exit-code assertions alone/);
@@ -531,7 +580,7 @@ test("runner requires expected behavior assertions in addition to process succes
       { type: "stdout_contains", value: "app stdout\n" },
       { type: "stderr_contains", value: "app stderr\n" }
     ];
-    const result = await runner.run({
+    const result = await runScenario(runner, {
       root, program: "node", args: ["src/app.js"],
       inputSequence: [{ delayMs: 0, text: "name\n" }, { delayMs: 0, text: "quit\n" }],
       assertions,
@@ -569,7 +618,7 @@ test("a zero exit without behavior assertions is not application acceptance", as
   const docker = fakeDocker();
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    const result = await runner.run({ root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => true });
+    const result = await runScenario(runner, { root, program: "node", args: ["src/app.js"], timeoutMs: 1000, approve: async () => true });
     assert.equal(result.exitCode, 0);
     assert.equal(result.processSucceeded, true);
     assert.equal(result.acceptanceVerified, false);
@@ -583,7 +632,7 @@ test("runner refuses non-Linux Docker engines before image inspection or executi
   const docker = fakeDocker({ platform: "windows" });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /requires a Linux-container Docker engine/);
+    await assert.rejects(runScenario(runner, { root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /requires a Linux-container Docker engine/);
     assert.equal(docker.calls.some(item => item.args[0] === "image"), false);
     assert.equal(docker.calls.some(item => item.args[0] === "run"), false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -594,7 +643,7 @@ test("DOCKER_CONTEXT takes precedence over a local-looking DOCKER_HOST and remot
   const docker = fakeDocker({ dockerHost: "ssh://remote-host" });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, dockerHost: "unix:///var/run/docker.sock", dockerContext: "remote-prod" });
-    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /active Docker endpoint to be local/);
+    await assert.rejects(runScenario(runner, { root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /active Docker endpoint to be local/);
     assert.ok(docker.calls.some(item => item.args[0] === "context" && item.args[2] === "remote-prod"));
     assert.equal(docker.calls.some(item => item.args[0] === "info"), false);
     assert.equal(docker.calls.some(item => item.args[0] === "image"), false);
@@ -607,7 +656,7 @@ test("runner refuses an image digest not present locally and never pulls it", as
   const docker = fakeDocker({ digests: [] });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    await assert.rejects(runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /not present locally/);
+    await assert.rejects(runScenario(runner, { root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }), /not present locally/);
     assert.equal(docker.calls.some(item => item.args[0] === "run"), false);
     assert.equal(docker.calls.every(item => !item.args.includes("pull")), true);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -619,7 +668,7 @@ test("runner rejects images with declared writable volumes before executing an a
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
     await assert.rejects(
-      runner.run({ root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }),
+      runScenario(runner, { root, program: "node", args: ["app.js"], timeoutMs: 1000, approve: async () => true }),
       /declares writable Docker volumes/
     );
     assert.equal(docker.calls.some(call => call.args[0] === "run"), false);
@@ -631,7 +680,7 @@ test("a declared nonzero exit code can be an expected application outcome", asyn
   const docker = fakeDocker({ exitCode: 2 });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    const result = await runner.run({
+    const result = await runScenario(runner, {
       root, program: "node", args: ["src/app.js"], timeoutMs: 1000,
       assertions: [
         { type: "exit_code", value: 2 },
@@ -650,7 +699,7 @@ test("matching output before application timeout is not accepted as verified beh
   const docker = fakeDocker({ hang: true, outputBeforeHang: "ready\\n" });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, limits: { maxTimeoutMs: 1000 } });
-    const result = await runner.run({
+    const result = await runScenario(runner, {
       root, program: "node", args: ["app.js"], timeoutMs: 1000,
       assertions: [{ type: "exit_code", value: 0 }, { type: "stdout_contains", value: "ready" }],
       approve: async () => true
@@ -673,7 +722,7 @@ test("matching output before caller cancellation is not accepted as verified beh
   });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, limits: { maxTimeoutMs: 1000 } });
-    const result = await runner.run({
+    const result = await runScenario(runner, {
       root, program: "node", args: ["app.js"], timeoutMs: 1000, signal: controller.signal,
       assertions: [{ type: "exit_code", value: 0 }, { type: "stdout_contains", value: "ready" }],
       approve: async () => true
@@ -691,7 +740,7 @@ test("an asynchronous Docker stdin EPIPE fails the scenario and verifies contain
   const docker = fakeDocker({ stdinError: true });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
-    await assert.rejects(runner.run({
+    await assert.rejects(runScenario(runner, {
       root, program: "node", args: ["src/app.js"], timeoutMs: 1000,
       inputSequence: [{ delayMs: 0, text: "input\\n" }],
       assertions: [{ type: "stdout_contains", value: "app stdout" }],
@@ -707,7 +756,7 @@ test("runner timeout stops only its own named container and reports no pass", as
   const docker = fakeDocker({ hang: true });
   try {
     const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, limits: { maxTimeoutMs: 1000 } });
-    const result = await runner.run({ root, program: "node", args: ["hang.js"], timeoutMs: 1000, approve: async () => true });
+    const result = await runScenario(runner, { root, program: "node", args: ["hang.js"], timeoutMs: 1000, approve: async () => true });
     assert.equal(result.sandboxed, true);
     assert.equal(result.timedOut, true);
     assert.equal(result.passed, false);
