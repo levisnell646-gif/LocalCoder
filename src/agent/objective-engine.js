@@ -12,6 +12,7 @@ function createObjectiveDraft(request) {
     constraints: [],
     exclusions: [],
     acceptanceCriteria: [],
+    applicationAssertions: [],
     ambiguities: [],
     status: "needs_analysis",
     createdAt: new Date().toISOString(),
@@ -33,6 +34,41 @@ function establishObjective(draft, analysis) {
   const criteria = Array.isArray(analysis.acceptanceCriteria) ? analysis.acceptanceCriteria : [];
   if (!criteria.length || criteria.length > 30) throw new Error("At least one and no more than 30 acceptance criteria are required.");
   const ids = new Set();
+  const applicationAssertionTypes = new Set(["exit_code", "stdout_equals", "stdout_contains", "stderr_equals", "stderr_contains"]);
+  const rawApplicationAssertions = analysis.applicationAssertions === undefined ? [] : analysis.applicationAssertions;
+  if (!Array.isArray(rawApplicationAssertions) || rawApplicationAssertions.length > 16) {
+    throw new Error("applicationAssertions must be an array containing no more than 16 frozen checks.");
+  }
+  const criterionIds = new Set(criteria.map((criterion, index) =>
+    typeof criterion?.id === "string" && criterion.id.trim() ? criterion.id.trim() : "AC-" + (index + 1)
+  ));
+  const applicationAssertionIds = new Set();
+  let applicationAssertionBytes = 0;
+  const applicationAssertions = rawApplicationAssertions.map((assertion, index) => {
+    if (!assertion || typeof assertion !== "object" || Array.isArray(assertion) ||
+        typeof assertion.id !== "string" || !/^[A-Z0-9][A-Z0-9_-]{0,39}$/i.test(assertion.id) ||
+        applicationAssertionIds.has(assertion.id) ||
+        typeof assertion.criterionId !== "string" || !criterionIds.has(assertion.criterionId) ||
+        !applicationAssertionTypes.has(assertion.type)) {
+      throw new Error("Invalid pre-implementation application assertion at index " + index + ".");
+    }
+    applicationAssertionIds.add(assertion.id);
+    if (assertion.type === "exit_code") {
+      if (!Number.isInteger(assertion.value) || assertion.value < 0 || assertion.value > 255) {
+        throw new Error("A frozen application exit_code must be an integer from 0 to 255.");
+      }
+    } else if (typeof assertion.value !== "string" || !assertion.value.trim() ||
+               assertion.value.includes("\\0") || Buffer.byteLength(assertion.value, "utf8") > 8192) {
+      throw new Error("A frozen application text expectation must be a non-empty NUL-free string under 8 KB.");
+    }
+    const literal = String(assertion.value);
+    if (!draft.originalRequest.toLocaleLowerCase().includes(literal.toLocaleLowerCase())) {
+      throw new Error("Application expectations must be literal values explicitly present in the original user request.");
+    }
+    applicationAssertionBytes += Buffer.byteLength(literal, "utf8");
+    if (applicationAssertionBytes > 16384) throw new Error("Frozen application expectations exceed the 16 KB combined limit.");
+    return { id: assertion.id, criterionId: assertion.criterionId, type: assertion.type, value: assertion.value };
+  });
   const acceptanceCriteria = criteria.map((criterion, index) => {
     if (!criterion || typeof criterion.description !== "string" || !criterion.description.trim()) {
       throw new Error("Every acceptance criterion needs a description.");
@@ -52,6 +88,7 @@ function establishObjective(draft, analysis) {
     exclusions: list(analysis.exclusions || [], "exclusions"),
     ambiguities: list(analysis.ambiguities || [], "ambiguities"),
     acceptanceCriteria,
+    applicationAssertions,
     status: (analysis.ambiguities || []).length ? "needs_clarification" : "ready",
     updatedAt: new Date().toISOString()
   };
