@@ -88,8 +88,9 @@ function normalizeAssertions(assertions, limits = LIMITS) {
       if (!Number.isInteger(assertion.value) || assertion.value < 0 || assertion.value > 255) throw new Error("An exit_code assertion must contain an integer from 0 to 255.");
       return { type: assertion.type, value: assertion.value };
     }
-    if (typeof assertion.value !== "string" || assertion.value.includes("\0") || Buffer.byteLength(assertion.value, "utf8") > 8192) {
+    if (typeof assertion.value !== "string" || assertion.value.includes("\\0") || Buffer.byteLength(assertion.value, "utf8") > 8192) {
       throw new Error("A text assertion must contain a NUL-free string of no more than 8 KB.");
+    }
     if (assertion.type.endsWith("_contains") && assertion.value.length === 0) {
       throw new Error("A contains assertion must specify a non-empty expected string.");
     }
