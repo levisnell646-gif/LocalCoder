@@ -214,7 +214,7 @@ test("concurrent runs keep launch and cleanup pinned to their own captured endpo
     ].sort());
 
     const cleanups = docker.calls.filter(call => call.args[0] === "rm" || call.args[0] === "ps");
-    assert.equal(cleanups.length, 4);
+    assert.equal(cleanups.length, 8);
     for (const cleanup of cleanups) {
       const containerName = cleanup.args[0] === "rm"
         ? cleanup.args[cleanup.args.indexOf("--force") + 1]
