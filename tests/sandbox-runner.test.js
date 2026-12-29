@@ -785,11 +785,12 @@ test("runner timeout stops only its own named container and reports no pass", as
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("run_application is gated by native approval and passes behavior assertions to the sandbox", async () => {
+test("run_application is gated by native approval and passes frozen pre-code assertions to the sandbox", async () => {
   const root = await makeWorkspace();
   let approval;
   let invoked = false;
-  const state = { testResults: [], recordAction() {}, recordObservation() {} };
+  const oracle = makeTestOracle([{ type: "stdout_contains", value: "ok" }]);
+  const state = { testResults: [], acceptanceOracle: oracle, recordAction() {}, recordObservation() {} };
   const sandboxRunner = {
     image: IMAGE,
     async run(options) {
@@ -799,10 +800,17 @@ test("run_application is gated by native approval and passes behavior assertions
       assert.deepEqual(options.args, ["src/app.js"]);
       assert.deepEqual(options.proposedFiles, [{ path: "src/new.js", content: "module.exports = 1;" }]);
       assert.deepEqual(options.assertions, [{ type: "stdout_contains", value: "ok" }]);
+      assert.equal(options.acceptanceOracle.digest, oracle.digest);
+      assert.deepEqual(options.acceptanceOracle.selectedAssertionIds, ["APP-1"]);
       assert.equal(typeof options.approve, "function");
-      await options.approve({ image: IMAGE, program: "node", args: ["src/app.js"], timeoutMs: 5000,
-        inputSequence: [{ delayMs: 0, text: "go" }], assertions: options.assertions, assertionDigest: "e".repeat(64),
-        snapshot: { digest: "f".repeat(64), files: 1, bytes: 10, proposedFiles: ["src/new.js"], manifest: [] } });
+      await options.approve({
+        image: IMAGE, program: "node", args: ["src/app.js"], timeoutMs: 5000,
+        inputSequence: [{ delayMs: 0, text: "go" }],
+        assertions: options.assertions,
+        assertionDigest: "e".repeat(64),
+        acceptanceOracle: options.acceptanceOracle,
+        snapshot: { digest: "f".repeat(64), files: 1, bytes: 10, proposedFiles: ["src/new.js"], manifest: [] }
+      });
       return { sandboxed: true, exitCode: 0, passed: true, stdout: "ok" };
     }
   };
@@ -814,14 +822,16 @@ test("run_application is gated by native approval and passes behavior assertions
     });
     executor.proposal = { summary: "Stage application source", changes: [{ path: "src/new.js", content: "module.exports = 1;" }] };
     const result = await executor.execute("run_application", {
-      program: "node", args: ["src/app.js"], inputSequence: [{ delayMs: 0, text: "go\n" }],
-      assertions: [{ type: "stdout_contains", value: "ok" }], timeoutMs: 5000
+      program: "node", args: ["src/app.js"], inputSequence: [{ delayMs: 0, text: "go\\n" }],
+      assertionIds: ["APP-1"], timeoutMs: 5000
     });
     assert.equal(invoked, true);
     assert.equal(approval.purpose, "sandbox-execution");
     assert.equal(approval.snapshot.digest, "f".repeat(64));
     assert.equal(approval.assertionDigest, "e".repeat(64));
     assert.deepEqual(approval.assertions, [{ type: "stdout_contains", value: "ok" }]);
+    assert.equal(approval.acceptanceOracle.digest, oracle.digest);
+    assert.deepEqual(approval.acceptanceOracle.selectedAssertionIds, ["APP-1"]);
     assert.deepEqual(approval.args, ["src/app.js"]);
     assert.equal(result.sandboxed, true);
     assert.equal(state.testResults.length, 1);
