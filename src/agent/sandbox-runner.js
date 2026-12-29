@@ -500,7 +500,6 @@ class SandboxRunner {
     this.spawnImpl = spawnImpl;
     this.dockerHost = dockerHost;
     this.dockerContext = dockerContext;
-    this.dockerEndpoint = null;
     this.limits = { ...LIMITS, ...limits };
   }
 
@@ -511,25 +510,26 @@ class SandboxRunner {
     return env;
   }
 
-  pinnedDockerArgs(args) {
-    if (!this.dockerEndpoint) throw new Error("The Docker endpoint has not been verified.");
-    return ["--host", this.dockerEndpoint, ...args];
+  pinnedDockerArgs(args, endpoint) {
+    if (!validateLocalDockerEndpoint(endpoint)) throw new Error("A verified local Docker endpoint is required for every Docker command.");
+    return ["--host", endpoint, ...args];
   }
 
-  async runDocker(args, options = {}) {
-    return runCheckedDocker(this.spawnImpl, this.pinnedDockerArgs(args), { ...options, env: this.dockerEnvironment() });
+  async runDocker(args, { endpoint, ...options } = {}) {
+    return runCheckedDocker(this.spawnImpl, this.pinnedDockerArgs(args, endpoint), { ...options, env: this.dockerEnvironment() });
   }
 
-  async inspectDocker(signal) {
+  async inspectDocker(signal, configuration = {}) {
+    const { dockerHost = this.dockerHost, dockerContext = this.dockerContext } = configuration;
     let endpoint = null;
-    if (typeof this.dockerContext === "string" && this.dockerContext.trim()) {
+    if (typeof dockerContext === "string" && dockerContext.trim()) {
       // Docker documents DOCKER_CONTEXT as taking precedence over DOCKER_HOST.
-      const rawContext = await runCheckedDocker(this.spawnImpl, ["context", "inspect", this.dockerContext], { timeoutMs: 10000, signal });
+      const rawContext = await runCheckedDocker(this.spawnImpl, ["context", "inspect", dockerContext], { timeoutMs: 10000, signal });
       let contexts;
       try { contexts = JSON.parse(rawContext); } catch { throw new Error("Docker returned an invalid context description."); }
       endpoint = Array.isArray(contexts) ? contexts[0]?.Endpoints?.docker?.Host : null;
-    } else if (typeof this.dockerHost === "string" && this.dockerHost.trim()) {
-      endpoint = this.dockerHost;
+    } else if (typeof dockerHost === "string" && dockerHost.trim()) {
+      endpoint = dockerHost;
     } else {
       const rawContext = await runCheckedDocker(this.spawnImpl, ["context", "inspect"], { timeoutMs: 10000, signal });
       let contexts;
@@ -539,17 +539,18 @@ class SandboxRunner {
     if (!validateLocalDockerEndpoint(endpoint)) {
       throw new Error("LocalCoder application isolation requires the active Docker endpoint to be local (Unix socket, Windows named pipe, or loopback TCP). Remote Docker contexts are not supported.");
     }
-    this.dockerEndpoint = endpoint.trim();
-    const osType = await this.runDocker(["info", "--format", "{{.OSType}}"], { timeoutMs: 10000, signal });
+    const verifiedEndpoint = endpoint.trim();
+    const osType = await this.runDocker(["info", "--format", "{{.OSType}}"], { timeoutMs: 10000, signal, endpoint: verifiedEndpoint });
     if (osType.toLowerCase() !== "linux") throw new Error("LocalCoder application isolation requires a Linux-container Docker engine. No host-execution fallback is available.");
+    return verifiedEndpoint;
   }
-  async inspectImage(image, signal) {
-    const raw = await this.runDocker(["image", "inspect", "--format", "{{json .RepoDigests}}", image], { timeoutMs: 10000, signal });
+  async inspectImage(image, signal, endpoint) {
+    const raw = await this.runDocker(["image", "inspect", "--format", "{{json .RepoDigests}}", image], { timeoutMs: 10000, signal, endpoint });
     let digests;
     try { digests = JSON.parse(raw); } catch { throw new Error("Docker returned an invalid local image digest list."); }
     if (!Array.isArray(digests) || !digests.includes(image)) throw new Error("The exact digest-pinned sandbox image is not present locally. LocalCoder will not pull images automatically.");
 
-    const rawVolumes = await this.runDocker(["image", "inspect", "--format", "{{json .Config.Volumes}}", image], { timeoutMs: 10000, signal });
+    const rawVolumes = await this.runDocker(["image", "inspect", "--format", "{{json .Config.Volumes}}", image], { timeoutMs: 10000, signal, endpoint });
     let declaredVolumes;
     try { declaredVolumes = JSON.parse(rawVolumes || "null"); }
     catch { throw new Error("Docker returned invalid declared-volume metadata for the sandbox image."); }
@@ -558,15 +559,15 @@ class SandboxRunner {
     }
   }
 
-  async stopContainer(containerName) {
-    try { await this.runDocker(["rm", "--force", containerName], { timeoutMs: 5000 }); }
+  async stopContainer(containerName, endpoint) {
+    try { await this.runDocker(["rm", "--force", containerName], { timeoutMs: 5000, endpoint }); }
     catch { /* --rm may already have removed it. */ }
-    const remaining = await this.runDocker(["ps", "-a", "--filter", "name=^/" + containerName + "$", "--format", "{{.Names}}"], { timeoutMs: 5000 });
+    const remaining = await this.runDocker(["ps", "-a", "--filter", "name=^/" + containerName + "$", "--format", "{{.Names}}"], { timeoutMs: 5000, endpoint });
     if (remaining.split(/\r?\n/).some(name => name.trim() === containerName)) throw new Error("Docker still reports the application container after forced removal.");
     return { removed: true, verifiedAbsent: true };
   }
 
-  async runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal }) {
+  async runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal, endpoint }) {
     return new Promise((resolve, reject) => {
       const stdout = [], stderr = [];
       let stdoutBytes = 0, stderrBytes = 0, stdoutTruncated = false, stderrTruncated = false;
@@ -574,7 +575,7 @@ class SandboxRunner {
       const inputTimers = [];
       const clearInputs = () => { for (const timerId of inputTimers) clearTimeout(timerId); inputTimers.length = 0; };
       const stop = () => {
-        if (!stopPromise) stopPromise = this.stopContainer(containerName).catch(() => {});
+        if (!stopPromise) stopPromise = this.stopContainer(containerName, endpoint).catch(() => {});
         return stopPromise;
       };
       const requestTermination = () => {
@@ -615,7 +616,7 @@ class SandboxRunner {
         try {
           await stop();
           // Repeat cleanup after the Docker CLI exits to cover cancellation during container creation.
-          await this.stopContainer(containerName);
+          await this.stopContainer(containerName, endpoint);
         } catch (cleanupError) {
           error = new Error("Application container cleanup could not be verified: " + cleanupError.message);
         }
@@ -632,7 +633,7 @@ class SandboxRunner {
           stdoutTruncated, stderrTruncated
         });
       };
-      try { child = this.spawnImpl("docker", this.pinnedDockerArgs(dockerArgs), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: this.dockerEnvironment() }); }
+      try { child = this.spawnImpl("docker", this.pinnedDockerArgs(dockerArgs, endpoint), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: this.dockerEnvironment() }); }
       catch (error) { reject(error); return; }
       child.stdout?.on("data", chunk => append(stdout, chunk, true));
       child.stdin?.on("error", error => {
@@ -695,8 +696,9 @@ class SandboxRunner {
     const inputs = deepFreeze(normalizeInputSequence(inputSequence, timeoutMs, this.limits));
     const assertions = deepFreeze(normalizeAssertions(rawAssertions, this.limits));
     const image = validatePinnedImage(this.image);
-    await this.inspectDocker(signal);
-    await this.inspectImage(image, signal);
+    const dockerConfiguration = { dockerHost: this.dockerHost, dockerContext: this.dockerContext };
+    const endpoint = await this.inspectDocker(signal, dockerConfiguration);
+    await this.inspectImage(image, signal, endpoint);
 
     const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-sandbox-"));
     const snapshotPath = path.join(temporaryRoot, "workspace");
@@ -718,7 +720,7 @@ class SandboxRunner {
       const containerName = "localcoder-" + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
       const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program: approvedProgram, args: approvedArgs });
       const started = Date.now();
-      const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal });
+      const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal, endpoint });
       const behavioral = evaluateAssertions(assertions, run);
       const processSucceeded = behavioral.processSucceeded;
       return {
