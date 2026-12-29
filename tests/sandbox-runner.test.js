@@ -226,9 +226,33 @@ test("application expected-behavior assertions are bounded and deterministic", (
   assert.throws(() => normalizeAssertions([{ type: "exec", value: 0 }]), /Invalid application assertion/);
   assert.throws(() => normalizeAssertions([{ type: "stdout_equals", value: "x".repeat(8193) }]), /NUL-free string/);
   assert.throws(() => normalizeAssertions([{ type: "stdout_contains", value: "bad\0value" }]), /NUL-free string/);
+  assert.throws(() => normalizeAssertions([{ type: "stdout_contains", value: "" }]), /non-empty expected string/);
+  assert.throws(() => normalizeAssertions([{ type: "stderr_contains", value: "" }]), /non-empty expected string/);
+  assert.throws(() => normalizeAssertions([
+    { type: "exit_code", value: 0 },
+    { type: "exit_code", value: 2 }
+  ]), /contradictory exit codes/);
   assert.equal(evaluateAssertions([], { exitCode: 0, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false }).acceptanceVerified, false);
   assert.equal(evaluateAssertions(checks, { exitCode: 0, stdout: "still waiting", stderr: "", stdoutTruncated: false, stderrTruncated: false }).acceptanceVerified, false);
   assert.equal(evaluateAssertions(checks, { exitCode: 0, stdout: "ready\n", stderr: "", stdoutTruncated: true, stderrTruncated: false }).acceptanceVerified, false);
+  for (const failure of [
+    { timedOut: true, cancelled: false, exitCode: 0, signal: null },
+    { timedOut: false, cancelled: true, exitCode: 0, signal: null },
+    { timedOut: false, cancelled: false, exitCode: 2, signal: null },
+    { timedOut: false, cancelled: false, exitCode: null, signal: "SIGTERM" }
+  ]) {
+    const failed = evaluateAssertions(checks, {
+      ...failure, stdout: "ready\\n", stderr: "", stdoutTruncated: false, stderrTruncated: false
+    });
+    assert.equal(failed.processSucceeded, false);
+    assert.equal(failed.acceptanceVerified, false);
+  }
+  const exitOnly = evaluateAssertions([{ type: "exit_code", value: 0 }], {
+    exitCode: 0, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false
+  });
+  assert.equal(exitOnly.processSucceeded, true);
+  assert.equal(exitOnly.acceptanceVerified, false);
+  assert.match(exitOnly.reason, /Exit-code assertions alone/);
 });
 
 test("input sequences are ordered, bounded and preserve text literally", () => {
