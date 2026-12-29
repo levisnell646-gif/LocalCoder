@@ -4,9 +4,17 @@ let lastTestOutput = "";
 let resumableTaskId = null;
 let activeTaskId = null;
 let agentProgressUnsubscribe = null;
+let streamedModelPreview = "";
 
 function showAgentProgress(progress) {
   if (progress.taskId) activeTaskId = progress.taskId;
+  if (progress.type === "task_started" || progress.type === "iteration") streamedModelPreview = "";
+  if (progress.type === "model_chunk" && typeof progress.chunk === "string") {
+    streamedModelPreview = (streamedModelPreview + progress.chunk).slice(-12000);
+    $("agent-progress").textContent = "Local model output (partial)\n" + streamedModelPreview;
+    $("agent-progress").hidden = false;
+    return;
+  }
   const label = progress.tool ? "Working with " + progress.tool :
     progress.type === "iteration" ? "Thinking · step " + progress.iteration :
     progress.type === "task_started" ? "Starting task…" :
@@ -60,11 +68,12 @@ async function resumeAgent() {
 }
 
 async function refreshRuntime() {
-  $("runtime-label").textContent = "Checking Ollama…";
+  $("runtime-label").textContent = "Checking local model runtime…";
   const status = await window.localcoder.ollamaStatus();
+  const providerName = status.displayName || "Local model runtime";
   $("runtime-dot").classList.toggle("online", status.connected);
-  $("runtime-label").textContent = status.connected ? "Ollama connected" : "Ollama not running";
-  $("runtime-detail").textContent = status.connected ? status.models.length + " local model(s) available" : "Start Ollama to connect";
+  $("runtime-label").textContent = status.connected ? providerName + " connected" : providerName + " not running";
+  $("runtime-detail").textContent = status.connected ? status.models.length + " local model(s) available" : (status.error || ("Start " + providerName + " to connect"));
   const select = $("model-select");
   select.replaceChildren();
   const models = status.models.length ? status.models : [""];

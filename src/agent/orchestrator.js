@@ -84,7 +84,10 @@ class AgentOrchestrator {
         await emit({ type: "iteration", iteration: task.iteration });
         let decision;
         try {
-          const raw = await this.model.respond({ messages, tools: getToolDefinitions(), task: task.snapshot(), signal });
+          const raw = await this.model.respond({
+            messages, tools: getToolDefinitions(), task: task.snapshot(), signal,
+            onChunk: chunk => emit({ type: "model_chunk", chunk })
+          });
           decision = validateModelDecision(raw);
           consecutiveErrors = 0;
         } catch (error) {

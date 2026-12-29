@@ -3,18 +3,30 @@ const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
 const { validateRelativePath, assertParentInside } = require("./agent-engine");
 const { createObjectiveDraft } = require("./objective-engine");
-const { OllamaModel } = require("./ollama-model");
+const { createModelProvider } = require("./model-provider");
 const { ToolExecutor } = require("./tool-executor");
 const { AgentOrchestrator } = require("./orchestrator");
 const { TaskStore } = require("./task-store");
 const { resolveAccessiblePath } = require("../permissions/folder-permissions");
 const { recommendRelevantTests } = require("./test-selection");
 
+function assertProviderIdentity(current, saved) {
+  if (!current || !saved) {
+    throw new Error("This saved task has no verified model-provider identity. Start a new task instead of resuming it with an unverified runtime.");
+  }
+  for (const key of ["provider", "baseUrl", "model"]) {
+    if (current[key] !== saved[key]) {
+      throw new Error("This saved task was created with a different " + key + ". Select the original provider, endpoint and model before resuming.");
+    }
+  }
+  return true;
+}
 class AgentRuntime {
   constructor({ root, model, taskDirectory, allowTests = false, allowNetwork = false, modelAdapter, proposalEngine, authorizedRoots = [], authorizedRootsProvider = null, commandApprovalProvider = null, networkApprovalProvider = null } = {}) {
     if (!root) throw new Error("Choose a workspace before starting an agent task.");
     this.root = root;
-    this.model = modelAdapter || new OllamaModel({ model });
+    this.model = modelAdapter || createModelProvider({ model });
+    this.providerIdentity = this.model.providerIdentity || null;
     this.taskStore = taskDirectory ? new TaskStore(path.resolve(taskDirectory)) : null;
     this.allowTests = allowTests === true;
     this.allowNetwork = allowNetwork === true;
@@ -69,7 +81,7 @@ class AgentRuntime {
       onEvent: async event => {
         this.activeTaskId = event.task?.id || this.activeTaskId;
         if (this.taskStore && event.task) {
-          try { await this.taskStore.save({ ...event.task, workspaceRoot: path.resolve(this.root) }); }
+          try { await this.taskStore.save({ ...event.task, workspaceRoot: path.resolve(this.root), ...(this.providerIdentity ? { providerIdentity: this.providerIdentity } : {}) }); }
           catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
         }
         if (typeof callerEvent === "function") await callerEvent(event);
@@ -77,7 +89,7 @@ class AgentRuntime {
     });
     if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (this.taskStore && result.task) {
-      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root) }); }
+      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root), ...(this.providerIdentity ? { providerIdentity: this.providerIdentity } : {}) }); }
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
@@ -99,6 +111,7 @@ class AgentRuntime {
     const objective = snapshot.objective;
     if (!objective || typeof objective.originalRequest !== "string") throw new Error("Saved task objective is invalid.");
     if (snapshot.workspaceRoot !== path.resolve(this.root)) throw new Error("This saved task belongs to a different or unverified workspace.");
+    assertProviderIdentity(this.providerIdentity, snapshot.providerIdentity);
     const executor = new ToolExecutor({
       root: this.root, commandApproval: this.allowTests ? (this.commandApprovalProvider || true) : false,
       networkApproval: this.allowNetwork ? (this.networkApprovalProvider || false) : false,
@@ -112,14 +125,14 @@ class AgentRuntime {
       resumeSnapshot: snapshot,
       onEvent: async event => {
         this.activeTaskId = event.task?.id || this.activeTaskId;
-        try { await this.taskStore.save({ ...event.task, workspaceRoot: path.resolve(this.root) }); }
+        try { await this.taskStore.save({ ...event.task, workspaceRoot: path.resolve(this.root), ...(this.providerIdentity ? { providerIdentity: this.providerIdentity } : {}) }); }
         catch (error) { this.persistenceWarning = "Task checkpoint could not be saved: " + error.message; }
         if (typeof callerEvent === "function") await callerEvent(event);
       }
     });
     if (result.proposal && this.proposalEngine) result.reviewProposal = await this.stageProposal(result.proposal, result.task?.plan || []);
     if (result.task) {
-      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root) }); }
+      try { await this.taskStore.save({ ...result.task, workspaceRoot: path.resolve(this.root), ...(this.providerIdentity ? { providerIdentity: this.providerIdentity } : {}) }); }
       catch (error) { result.persistenceWarning = "Task result could not be saved: " + error.message; }
     }
     return { ...result, objective, ...(this.persistenceWarning ? { persistenceWarning: this.persistenceWarning } : {}) };
@@ -193,4 +206,4 @@ class AgentRuntime {
   }
 }
 
-module.exports = { AgentRuntime };
+module.exports = { AgentRuntime, assertProviderIdentity };

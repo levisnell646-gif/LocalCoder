@@ -2,6 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { RecoveryStore } = require("../permissions/recovery-store");
+const { createModelProvider } = require("./model-provider");
 
 const MAX_CONTEXT_FILES = 16;
 const MAX_FILE_BYTES = 40_000;
@@ -189,19 +190,12 @@ class AgentEngine {
     const files = await collectWorkspaceContext(realRoot, request);
     if (!files.length) throw new Error("I couldn't find readable source files in this workspace.");
     const prompt = buildPrompt(request, files);
-    const response = await fetch("http://127.0.0.1:11434/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model, stream: false, format: "json",
-        messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.1 }
-      }),
-      signal: AbortSignal.timeout(180000)
-    });
-    if (!response.ok) throw new Error("Ollama request failed: " + response.status);
-    const payload = await response.json();
-    const proposal = validateProposal(payload.message?.content || "");
+    const modelProvider = createModelProvider({ model, timeoutMs: 180000 });
+    const content = await modelProvider.chat(
+      [{ role: "user", content: prompt }],
+      { signal: AbortSignal.timeout(180000), format: "json" }
+    );
+    const proposal = validateProposal(content);
     if (!proposal.changes.length) return { ...proposal, token: null, fileCount: 0 };
     const snapshots = [];
     for (const change of proposal.changes) {

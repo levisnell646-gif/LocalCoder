@@ -48,6 +48,37 @@ test("planner validates dependencies and rejects cycles", () => {
   assert.throws(() => validatePlan(cyclic, task), /cycle/);
 });
 
+test("orchestrator forwards model chunks as progress and validates only the final complete decision", async () => {
+  const events = [];
+  let calls = 0;
+  const model = {
+    async respond({ onChunk }) {
+      calls += 1;
+      await onChunk("partial-");
+      await onChunk("decision");
+      return {
+        type: "final",
+        summary: "The model supplied a complete final decision.",
+        acceptanceEvidence: objective().acceptanceCriteria.map(item => ({
+          criterionId: item.id, status: "unverified", evidence: "No independent execution evidence."
+        }))
+      };
+    }
+  };
+  const executor = { async execute() { throw new Error("No tools expected."); } };
+  const orchestrator = new AgentOrchestrator({ model, executor });
+  const result = await orchestrator.run(objective(), { onEvent: event => events.push(event) });
+  // The first final response has no independently observed acceptance proof, so
+  // the existing verifier requests one bounded correction attempt.
+  assert.equal(calls, 2);
+  assert.equal(
+    events.filter(event => event.type === "model_chunk").map(event => event.chunk).join(""),
+    "partial-decisionpartial-decision"
+  );
+  assert.ok(events.some(event => event.type === "verification_incomplete"));
+  assert.equal(result.status, "partially_completed");
+});
+
 test("task state records actions and refuses invalid transitions", () => {
   const state = new TaskState(objective());
   state.recordAction({ tool: "read_file", success: true });
@@ -407,6 +438,48 @@ test("runtime lists resumable tasks only for their original workspace", async ()
 });
 
 
+test("runtime resume rejects legacy and mismatched provider identities before inference", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-resume-identity-root-"));
+  const storage = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-resume-identity-store-"));
+  try {
+    const identity = { provider: "ollama", baseUrl: "http://127.0.0.1:11434", model: "qwen3:4b" };
+    let modelCalls = 0;
+    const modelAdapter = {
+      providerIdentity: identity,
+      async respond() {
+        modelCalls += 1;
+        return {
+          type: "final",
+          summary: "Unexpected inference for an incompatible checkpoint.",
+          acceptanceEvidence: []
+        };
+      }
+    };
+    const store = new TaskStore(storage);
+    const cases = [
+      { label: "legacy checkpoint", providerIdentity: undefined, expected: /no verified model-provider identity/ },
+      { label: "mismatched model", providerIdentity: { ...identity, model: "another-model" }, expected: /different model/ },
+      { label: "mismatched endpoint", providerIdentity: { ...identity, baseUrl: "http://127.0.0.1:8080" }, expected: /different baseUrl/ }
+    ];
+    for (const entry of cases) {
+      const task = new TaskState(objective());
+      task.conversation = [{ role: "user", content: "Resume only with the original provider." }];
+      task.transition("investigating");
+      const snapshot = { ...task.snapshot(), workspaceRoot: path.resolve(root) };
+      if (entry.providerIdentity) snapshot.providerIdentity = entry.providerIdentity;
+      await store.save(snapshot);
+      const runtime = new (require("../src/agent/agent-runtime").AgentRuntime)({
+        root, taskDirectory: storage, modelAdapter
+      });
+      await assert.rejects(runtime.resume(task.id), entry.expected, entry.label);
+    }
+    assert.equal(modelCalls, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(storage, { recursive: true, force: true });
+  }
+});
+
 test("find_references returns bounded textual matches with source locations", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-references-"));
   try {
@@ -431,9 +504,11 @@ test("runtime resumes a saved task conversation and keeps its workspace binding"
     task.conversation = [{ role: "user", content: "Continue the saved investigation." }];
     task.transition("investigating");
     const store = new TaskStore(storage);
-    await store.save({ ...task.snapshot(), workspaceRoot: path.resolve(root) });
+    const providerIdentity = { provider: "test-adapter", baseUrl: "in-memory://test", model: "test-model" };
+    await store.save({ ...task.snapshot(), workspaceRoot: path.resolve(root), providerIdentity });
     let modelCalls = 0;
     const modelAdapter = {
+      providerIdentity,
       async respond({ messages }) {
         if (modelCalls++ === 0) assert.deepEqual(messages, task.conversation);
         return {
@@ -455,6 +530,7 @@ test("runtime resumes a saved task conversation and keeps its workspace binding"
     const saved = await store.load(task.id);
     assert.equal(saved.workspaceRoot, path.resolve(root));
     assert.equal(saved.status, "partially_completed");
+    assert.deepEqual(saved.providerIdentity, providerIdentity);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(storage, { recursive: true, force: true });
