@@ -127,7 +127,7 @@ function normalizeAcceptanceOracle(oracle, assertions) {
     }
     if (item.type === "exit_code") {
       if (!Number.isInteger(item.value) || item.value < 0 || item.value > 255) throw new Error("Frozen application oracle has an invalid exit code.");
-    } else if (typeof item.value !== "string" || !item.value.trim() || item.value.includes("\\0") || Buffer.byteLength(item.value, "utf8") > 8192) {
+    } else if (typeof item.value !== "string" || !item.value.trim() || item.value.includes("\0") || Buffer.byteLength(item.value, "utf8") > 8192) {
       throw new Error("Frozen application oracle has an invalid text expectation.");
     }
     if (!oracle.originalRequest.toLocaleLowerCase().includes(String(item.value).toLocaleLowerCase())) {
