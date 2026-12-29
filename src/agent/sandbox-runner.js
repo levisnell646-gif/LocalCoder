@@ -184,8 +184,8 @@ function validateProposedPath(relativePath) {
     throw new Error("Proposed application paths must be non-empty relative paths.");
   }
   const segments = relativePath.split(/[\\/]/);
-  const windowsReserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\\..*)?$/i;
-  if (segments.some(segment => !segment || segment === "." || segment === ".." || segment.includes(":") ||
+  const windowsReserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+  if (segments.length > 16 || segments.some(segment => !segment || segment === "." || segment === ".." || segment.includes(":") ||
       segment.endsWith(".") || segment.endsWith(" ") || windowsReserved.test(segment) ||
       segment.startsWith(".") || EXCLUDED_DIRECTORIES.has(segment.toLowerCase()) ||
       SECRET_NAME.test(segment) || SECRET_EXTENSION.test(segment) || EXCLUDED_FILES.has(segment.toLowerCase()))) {
@@ -194,21 +194,46 @@ function validateProposedPath(relativePath) {
   return segments;
 }
 
-async function applyProposedFiles(destination, proposedFiles) {
+async function applyProposedFiles(destination, proposedFiles, manifest, summary, limits = LIMITS) {
   if (proposedFiles === undefined) return [];
   if (!Array.isArray(proposedFiles) || proposedFiles.length > 8) {
     throw new Error("At most eight staged application files can be included in one sandbox scenario.");
   }
+
+  // Preflight every overlay before the first staged write.
+  const prepared = [];
+  const seen = new Set();
   let totalBytes = 0;
-  const applied = [];
+  let newFiles = 0;
   for (const change of proposedFiles) {
     if (!change || typeof change !== "object" || typeof change.content !== "string") {
       throw new Error("Each staged application file needs a relative path and text content.");
     }
     const segments = validateProposedPath(change.path);
+    const canonicalPath = segments.join("/");
+    const key = canonicalPath.toLowerCase();
+    if (seen.has(key)) {
+      throw new Error("Staged application paths contain duplicate or aliased overlays: " + canonicalPath);
+    }
+    seen.add(key);
+    const existing = manifest.get(key);
+    if (existing && existing.path !== canonicalPath) {
+      throw new Error("Staged application path collides with an existing case-insensitive snapshot path: " + existing.path);
+    }
+    if (!existing) newFiles += 1;
     const bytes = Buffer.byteLength(change.content, "utf8");
     totalBytes += bytes;
-    if (bytes > 120000 || totalBytes > 480000) throw new Error("Staged application content exceeds its bounded snapshot limit.");
+    if (bytes > 120000 || totalBytes > 480000) {
+      throw new Error("Staged application content exceeds its bounded snapshot limit.");
+    }
+    prepared.push({ change, segments, canonicalPath });
+  }
+  if (manifest.size + newFiles > limits.maxFiles) {
+    throw new Error("Final application snapshot including staged files exceeds the file-count limit.");
+  }
+
+  const applied = [];
+  for (const { change, segments, canonicalPath } of prepared) {
     const target = path.resolve(destination, ...segments);
     if (!isInside(destination, target)) throw new Error("Staged application path escaped the container snapshot.");
     let parent = destination;
@@ -219,7 +244,11 @@ async function applyProposedFiles(destination, proposedFiles) {
         if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Staged application parent is not a regular directory.");
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
+        if (summary.directories + 1 > limits.maxDirectories) {
+          throw new Error("Application snapshot including staged directories exceeds the directory limit.");
+        }
         await fs.mkdir(parent, { mode: 0o700 });
+        summary.directories += 1;
       }
     }
     let exists = false;
@@ -235,7 +264,7 @@ async function applyProposedFiles(destination, proposedFiles) {
     } else {
       await fs.writeFile(target, change.content, { flag: "wx", mode: 0o444 });
     }
-    applied.push(change.path);
+    applied.push(canonicalPath);
   }
   return applied;
 }
@@ -265,12 +294,17 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
   const summary = { files: 0, directories: 0, bytes: 0, skippedSymlinks: 0, skippedHardlinks: 0, skippedSensitive: 0, skippedSpecial: 0 };
   const manifest = new Map();
   const pending = [{ source: realRoot, target: destination }];
-  const recordFile = (relative, bytes) => {
-    const name = relative.split(path.sep).join("/");
+  const recordFile = (relative, bytes, mode = 0o444) => {
+    const name = relative.split(/[\\/]/).join("/");
     const key = name.toLowerCase();
     const previous = manifest.get(key);
     if (previous && previous.path !== name) throw new Error("Snapshot paths collide on case-insensitive filesystems: " + previous.path + " and " + name);
-    manifest.set(key, { path: name, bytes: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex") });
+    manifest.set(key, {
+      path: name,
+      mode: mode & 0o777,
+      bytes: bytes.length,
+      sha256: crypto.createHash("sha256").update(bytes).digest("hex")
+    });
   };
   await fs.mkdir(destination, { recursive: true, mode: 0o700 });
   while (pending.length) {
@@ -314,17 +348,22 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
         const afterRead = await handle.stat();
         if (afterRead.size !== opened.size || afterRead.mtimeMs !== opened.mtimeMs) throw new Error("Snapshot file changed while being copied: " + name);
         await fs.writeFile(target, bytes, { flag: "wx", mode: opened.mode & 0o111 ? 0o555 : 0o444 });
-        recordFile(path.relative(realRoot, source), bytes);
+        const copiedStat = await fs.stat(target);
+        recordFile(path.relative(realRoot, source), bytes, copiedStat.mode);
         summary.files += 1;
         summary.bytes += bytes.length;
       } finally { await handle.close(); }
     }
   }
-  const stagedFiles = await applyProposedFiles(destination, proposedFiles);
+  const stagedFiles = await applyProposedFiles(destination, proposedFiles, manifest, summary, limits);
   for (const relative of stagedFiles) {
-    const content = proposedFiles.find(change => change.path === relative)?.content;
-    if (typeof content !== "string") throw new Error("Staged snapshot manifest is incomplete.");
-    recordFile(relative, Buffer.from(content, "utf8"));
+    const target = path.resolve(destination, ...relative.split("/"));
+    const info = await fs.lstat(target);
+    if (!info.isFile() || info.isSymbolicLink()) throw new Error("Staged snapshot target changed before manifesting.");
+    const bytes = await fs.readFile(target);
+    if (bytes.length > 120000) throw new Error("Staged snapshot file exceeds its verified size limit.");
+    const finalInfo = await fs.stat(target);
+    recordFile(relative, bytes, finalInfo.mode);
   }
   const manifestEntries = [...manifest.values()].sort((x,y) => x.path.localeCompare(y.path));
   const totalBytes = manifestEntries.reduce((sum,item) => sum + item.bytes, 0);
