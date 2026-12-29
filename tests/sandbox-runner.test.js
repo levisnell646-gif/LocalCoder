@@ -212,6 +212,12 @@ test("staged proposal paths reject traversal, hidden configuration and secret pa
     assert.throws(() => validateProposedPath(candidate), /relative paths|unsafe path segment/);
   }
   assert.deepEqual(validateProposedPath("src/new-file.js"), ["src", "new-file.js"]);
+  assert.deepEqual(validateProposedPath("src\\new-file.js"), ["src", "new-file.js"]);
+  for (const reserved of ["CON.txt", "PRN.md", "AUX.log", "NUL.dat", "COM1.js", "LPT9.txt"]) {
+    assert.throws(() => validateProposedPath(reserved), /unsafe path segment/);
+    assert.throws(() => validateProposedPath("src/" + reserved), /unsafe path segment/);
+  }
+  assert.throws(() => validateProposedPath(Array(18).fill("nested").join("/") + "/file.js"), /unsafe path segment/);
 });
 
 test("application expected-behavior assertions are bounded and deterministic", () => {
@@ -313,6 +319,44 @@ test("snapshot skips secrets, hidden data and symlinks but includes source and d
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(outside, { recursive: true, force: true });
     await fs.rm(snapshotParent, { recursive: true, force: true });
+  }
+});
+
+test("staged slash aliases create one canonical manifest entry with final bytes and mode", async () => {
+  const root = await makeWorkspace();
+  const destination = path.join(os.tmpdir(), "localcoder-canonical-overlay-" + crypto.randomUUID());
+  const proposal = "module.exports = { value: 42 };\n";
+  try {
+    const snapshot = await createSanitizedSnapshot(root, destination, LIMITS, [
+      { path: "src\\app.js", content: proposal }
+    ]);
+    assert.deepEqual(snapshot.proposedFiles, ["src/app.js"]);
+    const matching = snapshot.manifest.filter(item => item.path === "src/app.js");
+    assert.equal(matching.length, 1);
+    assert.equal(matching[0].sha256, crypto.createHash("sha256").update(proposal).digest("hex"));
+    assert.equal(matching[0].bytes, Buffer.byteLength(proposal));
+    assert.equal(typeof matching[0].mode, "number");
+    assert.equal(await fs.readFile(path.join(destination, "src", "app.js"), "utf8"), proposal);
+  } finally {
+    await removeReadonlyTree(destination);
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(destination, { recursive: true, force: true });
+  }
+});
+
+test("duplicate and aliased proposal overlays fail before the first staged write", async () => {
+  const root = await makeWorkspace();
+  const destination = path.join(os.tmpdir(), "localcoder-duplicate-overlay-" + crypto.randomUUID());
+  try {
+    await assert.rejects(createSanitizedSnapshot(root, destination, LIMITS, [
+      { path: "src/alias.js", content: "module.exports = 1;" },
+      { path: "src\\alias.js", content: "module.exports = 2;" }
+    ]), /duplicate or aliased overlays/);
+    await assert.rejects(fs.access(path.join(destination, "src", "alias.js")));
+  } finally {
+    await removeReadonlyTree(destination);
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(destination, { recursive: true, force: true });
   }
 });
 
