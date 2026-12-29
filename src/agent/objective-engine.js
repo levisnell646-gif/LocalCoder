@@ -58,7 +58,7 @@ function establishObjective(draft, analysis) {
         throw new Error("A frozen application exit_code must be an integer from 0 to 255.");
       }
     } else if (typeof assertion.value !== "string" || !assertion.value.trim() ||
-               assertion.value.includes("\\0") || Buffer.byteLength(assertion.value, "utf8") > 8192) {
+               assertion.value.includes("\0") || Buffer.byteLength(assertion.value, "utf8") > 8192) {
       throw new Error("A frozen application text expectation must be a non-empty NUL-free string under 8 KB.");
     }
     const literal = String(assertion.value);
