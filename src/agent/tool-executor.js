@@ -17,6 +17,34 @@ const MAX_SEARCH_BYTES = 2_000_000;
 const SOURCE_PATTERN = /\.(js|cjs|mjs|ts|tsx|jsx|json|md|html|css|py|rs|go|java|cs|txt|yml|yaml|toml|sh|ps1)$/i;
 const IGNORED = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", "vendor", "target", "venv", ".venv"]);
 
+function selectFrozenApplicationAssertions(acceptanceOracle, assertionIds) {
+  const ids = assertionIds === undefined ? [] : assertionIds;
+  if (!Array.isArray(ids) || ids.length > 16 ||
+      ids.some(id => typeof id !== "string" || !id.trim()) ||
+      new Set(ids).size !== ids.length) {
+    throw new Error("assertionIds must contain up to 16 unique frozen application assertion identifiers.");
+  }
+  if (!ids.length) {
+    return {
+      assertions: [],
+      acceptanceOracle: acceptanceOracle ? { ...acceptanceOracle, selectedAssertionIds: [] } : null
+    };
+  }
+  if (!acceptanceOracle || acceptanceOracle.version !== 1 || !Array.isArray(acceptanceOracle.applicationAssertions)) {
+    throw new Error("Application behavior checks must come from the pre-implementation task oracle.");
+  }
+  const available = new Map(acceptanceOracle.applicationAssertions.map(item => [item.id, item]));
+  const selected = ids.map(id => {
+    const item = available.get(id);
+    if (!item) throw new Error("Unknown pre-implementation application assertion ID: " + id);
+    return item;
+  });
+  return {
+    assertions: normalizeAssertions(selected.map(item => ({ type: item.type, value: item.value }))),
+    acceptanceOracle: { ...acceptanceOracle, selectedAssertionIds: [...ids] }
+  };
+}
+
 async function safeRoot(root) { return fs.realpath(root); }
 
 async function resolveInside(root, relativePath, allowMissing = false) {
@@ -405,14 +433,19 @@ class ToolExecutor {
       }
       const timeoutMs = args.timeoutMs === undefined ? 30000 : args.timeoutMs;
       if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300000) throw new Error("Application timeout must be between 1,000 and 300,000 milliseconds.");
+      if (Object.hasOwn(args, "assertions")) {
+        throw new Error("Application assertions cannot be invented in the run call; select assertionIds from the frozen pre-implementation task oracle.");
+      }
       const inputSequence = normalizeInputSequence(args.inputSequence, timeoutMs);
-      const assertions = normalizeAssertions(args.assertions);
+      const { assertions, acceptanceOracle } = selectFrozenApplicationAssertions(
+        this.taskState?.acceptanceOracle, args.assertionIds
+      );
       if (typeof this.commandApproval !== "function") throw new Error("Application execution requires a callable native per-scenario approval callback.");
       validatePinnedImage(this.sandboxRunner.image || process.env.LOCALCODER_SANDBOX_IMAGE);
       if (this.signal?.aborted) throw new Error("Application execution was cancelled before approval.");
       result = await this.sandboxRunner.run({
         root: this.root, program: args.program, args: applicationArgs,
-        inputSequence, assertions, proposedFiles: this.proposal?.changes || [], timeoutMs, signal: this.signal,
+        inputSequence, assertions, acceptanceOracle, proposedFiles: this.proposal?.changes || [], timeoutMs, signal: this.signal,
         approve: async details => {
           if (this.signal?.aborted) throw new Error("Application execution was cancelled before approval.");
           const approved = await this.requestApplicationApproval(details);
