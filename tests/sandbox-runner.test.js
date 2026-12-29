@@ -16,7 +16,7 @@ const IMAGE = "registry.example/localcoder-node@sha256:" + "a".repeat(64);
 
 function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///var/run/docker.sock", digests, volumes = null, hang = false, exitCode = 0, outputBeforeHang = "", onRunStart, stdinError = false } = {}) {
   const calls = [];
-  let runningContainer = null;
+  const runningContainers = new Map();
   let receivedInput = "";
   const spawnImpl = (program, args, options = {}) => {
     const rawArgs = [...args];
@@ -47,7 +47,9 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
         setImmediate(() => child.finish(0, null, JSON.stringify(values)));
       }
     } else if (args[0] === "run") {
-      runningContainer = child;
+      const nameIndex = args.indexOf("--name");
+      const containerName = nameIndex >= 0 ? args[nameIndex + 1] : null;
+      if (containerName) runningContainers.set(containerName, child);
       const cidIndex = args.indexOf("--cidfile");
       const cidPath = args[cidIndex + 1];
       const cidReady = fs.writeFile(cidPath, "b".repeat(64));
@@ -65,8 +67,10 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
         }
       });
     } else if (args[0] === "stop" || args[0] === "rm") {
+      const containerName = args[0] === "rm" ? args[args.indexOf("--force") + 1] : args.at(-1);
       setImmediate(() => {
-        runningContainer?.finish?.(137, "SIGTERM");
+        runningContainers.get(containerName)?.finish?.(137, "SIGTERM");
+        runningContainers.delete(containerName);
         child.finish(0);
       });
     } else if (args[0] === "ps") {
@@ -176,6 +180,50 @@ test("concurrent scenarios keep their verified Docker endpoints isolated", async
     assert.deepEqual(infoCalls.map(call => call.rawArgs[1]).sort(), [endpointA, endpointB].sort());
     assert.equal(Object.hasOwn(runner, "dockerEndpoint"), false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("concurrent runs keep launch and cleanup pinned to their own captured endpoints", async () => {
+  const roots = [await makeWorkspace(), await makeWorkspace()];
+  const docker = fakeDocker();
+  const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, dockerHost: "unix:///var/run/docker-a.sock" });
+  try {
+    const runA = runner.run({
+      root: roots[0], program: "node", args: ["src/app.js"], timeoutMs: 1000,
+      assertions: [{ type: "stdout_contains", value: "app stdout" }],
+      approve: async () => true
+    });
+    runner.dockerHost = "unix:///var/run/docker-b.sock";
+    const runB = runner.run({
+      root: roots[1], program: "node", args: ["src/app.js"], timeoutMs: 1000,
+      assertions: [{ type: "stdout_contains", value: "app stdout" }],
+      approve: async () => true
+    });
+    const results = await Promise.all([runA, runB]);
+    assert.ok(results.every(result => result.passed));
+
+    const launches = docker.calls.filter(call => call.args[0] === "run");
+    assert.equal(launches.length, 2);
+    const endpointByContainer = new Map();
+    for (const launch of launches) {
+      const containerName = launch.args[launch.args.indexOf("--name") + 1];
+      endpointByContainer.set(containerName, launch.rawArgs[1]);
+    }
+    assert.deepEqual([...endpointByContainer.values()].sort(), [
+      "unix:///var/run/docker-a.sock",
+      "unix:///var/run/docker-b.sock"
+    ].sort());
+
+    const cleanups = docker.calls.filter(call => call.args[0] === "rm" || call.args[0] === "ps");
+    assert.equal(cleanups.length, 4);
+    for (const cleanup of cleanups) {
+      const containerName = cleanup.args[0] === "rm"
+        ? cleanup.args[cleanup.args.indexOf("--force") + 1]
+        : cleanup.args.find(value => value.startsWith("name=^/")).slice("name=^/".length, -1);
+      assert.equal(cleanup.rawArgs[1], endpointByContainer.get(containerName));
+    }
+  } finally {
+    await Promise.all(roots.map(root => fs.rm(root, { recursive: true, force: true })));
+  }
 });
 
 test("post-discovery Docker commands pin the verified local endpoint", async () => {
