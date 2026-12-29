@@ -99,7 +99,71 @@ function normalizeAssertions(assertions, limits = LIMITS) {
     return { type: assertion.type, value: assertion.value };
   });
 }
-function evaluateAssertions(assertions, result) {
+function normalizeAcceptanceOracle(oracle, assertions) {
+  if (oracle === undefined || oracle === null) return null;
+  if (!oracle || typeof oracle !== "object" || Array.isArray(oracle) || oracle.version !== 1 ||
+      typeof oracle.originalRequest !== "string" || !oracle.originalRequest.trim() || oracle.originalRequest.length > 8000 ||
+      typeof oracle.canonicalObjective !== "string" || oracle.canonicalObjective.length > 8000 ||
+      !Array.isArray(oracle.criteria) || !oracle.criteria.length || oracle.criteria.length > 30 ||
+      !Array.isArray(oracle.applicationAssertions) || oracle.applicationAssertions.length > 16 ||
+      typeof oracle.digest !== "string") {
+    throw new Error("Invalid frozen pre-implementation application oracle.");
+  }
+  const criteria = oracle.criteria.map(item => {
+    if (!item || typeof item.id !== "string" || !item.id.trim() ||
+        typeof item.description !== "string" || !item.description.trim() ||
+        typeof item.verification !== "string" || !item.verification.trim()) {
+      throw new Error("Frozen application oracle criteria are incomplete.");
+    }
+    return { id: item.id, description: item.description, verification: item.verification };
+  });
+  const criterionIds = new Set(criteria.map(item => item.id));
+  if (criterionIds.size !== criteria.length) throw new Error("Frozen application oracle contains duplicate criterion IDs.");
+  const applicationAssertions = oracle.applicationAssertions.map(item => {
+    if (!item || typeof item.id !== "string" || !/^[A-Z0-9][A-Z0-9_-]{0,39}$/i.test(item.id) ||
+        typeof item.criterionId !== "string" || !criterionIds.has(item.criterionId) ||
+        !["exit_code", "stdout_equals", "stdout_contains", "stderr_equals", "stderr_contains"].includes(item.type)) {
+      throw new Error("Frozen application oracle contains an invalid assertion.");
+    }
+    if (item.type === "exit_code") {
+      if (!Number.isInteger(item.value) || item.value < 0 || item.value > 255) throw new Error("Frozen application oracle has an invalid exit code.");
+    } else if (typeof item.value !== "string" || !item.value.trim() || item.value.includes("\\0") || Buffer.byteLength(item.value, "utf8") > 8192) {
+      throw new Error("Frozen application oracle has an invalid text expectation.");
+    }
+    if (!oracle.originalRequest.toLocaleLowerCase().includes(String(item.value).toLocaleLowerCase())) {
+      throw new Error("Frozen application oracle contains a value not present in the original user request.");
+    }
+    return { id: item.id, criterionId: item.criterionId, type: item.type, value: item.value };
+  });
+  if (new Set(applicationAssertions.map(item => item.id)).size !== applicationAssertions.length) {
+    throw new Error("Frozen application oracle contains duplicate assertion IDs.");
+  }
+  const payload = {
+    version: 1,
+    originalRequest: oracle.originalRequest,
+    canonicalObjective: oracle.canonicalObjective,
+    criteria,
+    applicationAssertions
+  };
+  const expectedDigest = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  if (oracle.digest !== expectedDigest) throw new Error("Frozen application oracle digest does not match the task objective.");
+  const selectedIds = oracle.selectedAssertionIds === undefined ? [] : oracle.selectedAssertionIds;
+  if (!Array.isArray(selectedIds) || selectedIds.length !== assertions.length ||
+      selectedIds.some(id => typeof id !== "string") || new Set(selectedIds).size !== selectedIds.length) {
+    throw new Error("Selected application assertion IDs do not match the frozen scenario checks.");
+  }
+  const byId = new Map(applicationAssertions.map(item => [item.id, item]));
+  const selectedAssertions = selectedIds.map((id, index) => {
+    const item = byId.get(id);
+    if (!item || item.type !== assertions[index]?.type || item.value !== assertions[index]?.value) {
+      throw new Error("A scenario check differs from its frozen pre-implementation application assertion.");
+    }
+    return item;
+  });
+  return deepFreeze({ ...payload, digest: expectedDigest, selectedAssertionIds: [...selectedIds], selectedAssertions });
+}
+
+function evaluateAssertions(assertions, result, acceptanceOracle = null) {
   const checks = assertions.map(assertion => {
     let passed = false;
     let actualPreview = null;
@@ -119,11 +183,14 @@ function evaluateAssertions(assertions, result) {
     result.exitCode === expectedExitCode && !result.timedOut && !result.cancelled &&
     !result.signal && completeOutput;
   const behaviorAssertions = assertions.filter(item => item.type !== "exit_code");
-  const acceptanceVerified = assertions.length > 0 && behaviorAssertions.length > 0 &&
+  const oracleBound = acceptanceOracle !== null && acceptanceOracle.selectedAssertions.length === assertions.length && assertions.length > 0;
+  const acceptanceVerified = assertions.length > 0 && behaviorAssertions.length > 0 && oracleBound &&
     processSucceeded && checks.every(item => item.passed);
   const reason = assertions.length === 0
     ? "No expected-behavior assertions were supplied; process exit status alone is not application acceptance."
-    : !processSucceeded && result.timedOut
+    : !oracleBound
+      ? "No matching pre-implementation application oracle was bound to these checks; matching output is diagnostic only."
+      : !processSucceeded && result.timedOut
       ? "The application scenario timed out; matching partial output is not a completed behavior pass."
       : !processSucceeded && result.cancelled
         ? "The application scenario was cancelled; matching partial output is not a completed behavior pass."
@@ -138,7 +205,7 @@ function evaluateAssertions(assertions, result) {
                 : checks.some(item => !item.passed)
                   ? "One or more expected-behavior assertions failed."
                   : null;
-  return { assertionResults: checks, processSucceeded, acceptanceVerified, reason };
+  return { assertionResults: checks, processSucceeded, acceptanceVerified, reason, acceptanceOracleDigest: oracleBound ? acceptanceOracle.digest : null, selectedAssertionIds: oracleBound ? [...acceptanceOracle.selectedAssertionIds] : [] };
 }
 function isInside(root, candidate) {
   const relative = path.relative(root, candidate);
@@ -667,7 +734,7 @@ class SandboxRunner {
     });
   }
 
-  async run({ root, program, args = [], inputSequence, assertions: rawAssertions, proposedFiles = [], timeoutMs = 30000, signal, approve } = {}) {
+  async run({ root, program, args = [], inputSequence, assertions: rawAssertions, acceptanceOracle = null, proposedFiles = [], timeoutMs = 30000, signal, approve } = {}) {
     if (signal?.aborted) throw new Error("Application execution was cancelled before start.");
     if (typeof approve !== "function") throw new Error("A callable native per-scenario approval callback is required.");
     if (!root) throw new Error("A selected application workspace is required.");
@@ -695,6 +762,7 @@ class SandboxRunner {
     }));
     const inputs = deepFreeze(normalizeInputSequence(inputSequence, timeoutMs, this.limits));
     const assertions = deepFreeze(normalizeAssertions(rawAssertions, this.limits));
+    const frozenAcceptanceOracle = normalizeAcceptanceOracle(acceptanceOracle, assertions);
     const image = validatePinnedImage(this.image);
     const dockerConfiguration = { dockerHost: this.dockerHost, dockerContext: this.dockerContext };
     const endpoint = await this.inspectDocker(signal, dockerConfiguration);
@@ -712,6 +780,7 @@ class SandboxRunner {
         inputDigest: crypto.createHash("sha256").update(JSON.stringify(inputs)).digest("hex"),
         assertions,
         assertionDigest: crypto.createHash("sha256").update(JSON.stringify(assertions)).digest("hex"),
+        acceptanceOracle: frozenAcceptanceOracle,
         snapshot
       });
       throwIfAborted(signal);
@@ -721,7 +790,7 @@ class SandboxRunner {
       const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program: approvedProgram, args: approvedArgs });
       const started = Date.now();
       const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal, endpoint });
-      const behavioral = evaluateAssertions(assertions, run);
+      const behavioral = evaluateAssertions(assertions, run, frozenAcceptanceOracle);
       const processSucceeded = behavioral.processSucceeded;
       return {
         command: [approvedProgram, ...approvedArgs], containerId: run.containerId,
@@ -731,6 +800,8 @@ class SandboxRunner {
         acceptanceVerified: behavioral.acceptanceVerified,
         assertionResults: behavioral.assertionResults,
         acceptanceFailure: behavioral.reason,
+        acceptanceOracleDigest: behavioral.acceptanceOracleDigest,
+        selectedAssertionIds: behavioral.selectedAssertionIds,
         timedOut: run.timedOut, cancelled: run.cancelled, signal: run.signal,
         elapsedMs: Date.now() - started,
         stdout: run.stdout, stderr: run.stderr,
@@ -745,4 +816,4 @@ class SandboxRunner {
   }
 }
 
-module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence, normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess, assertSameFileIdentity };
+module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence, normalizeAssertions, evaluateAssertions, normalizeAcceptanceOracle, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess, assertSameFileIdentity };
