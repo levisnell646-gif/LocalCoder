@@ -69,7 +69,7 @@ test("original request parser recognizes typed stdout stderr and exit expectatio
     'print "DONE" to stdout.',
     "exit code 2.",
     'Do not expect "NOPE" on stderr.'
-  ].join("\\n");
+  ].join("\n");
   const objective = establishObjective(createObjectiveDraft(request), {
     canonicalObjective: request, requirements: [], constraints: [], exclusions: [], ambiguities: [],
     acceptanceCriteria: [{ id: "AC-1", description: "Build the application", verification: "Run it." }]
