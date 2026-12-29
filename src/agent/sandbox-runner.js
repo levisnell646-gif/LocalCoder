@@ -115,25 +115,36 @@ function normalizeAcceptanceOracle(oracle, assertions) {
         typeof item.verification !== "string" || !item.verification.trim()) {
       throw new Error("Frozen application oracle criteria are incomplete.");
     }
-    return { id: item.id, description: item.description, verification: item.verification };
+    const provenance = item.provenance || "objective-analysis";
+    if (!["objective-analysis", "original-user-request"].includes(provenance)) {
+      throw new Error("Frozen application oracle criterion has invalid provenance.");
+    }
+    return { id: item.id, description: item.description, verification: item.verification, provenance };
   });
   const criterionIds = new Set(criteria.map(item => item.id));
   if (criterionIds.size !== criteria.length) throw new Error("Frozen application oracle contains duplicate criterion IDs.");
   const applicationAssertions = oracle.applicationAssertions.map(item => {
     if (!item || typeof item.id !== "string" || !/^[A-Z0-9][A-Z0-9_-]{0,39}$/i.test(item.id) ||
         typeof item.criterionId !== "string" || !criterionIds.has(item.criterionId) ||
+        item.provenance !== "original-user-request" ||
+        !Number.isSafeInteger(item.sourceStart) || !Number.isSafeInteger(item.sourceEnd) ||
+        item.sourceStart < 0 || item.sourceEnd <= item.sourceStart ||
+        item.sourceEnd > oracle.originalRequest.length ||
         !["exit_code", "stdout_equals", "stdout_contains", "stderr_equals", "stderr_contains"].includes(item.type)) {
-      throw new Error("Frozen application oracle contains an invalid assertion.");
+      throw new Error("Frozen application oracle contains an invalid assertion or source span.");
     }
     if (item.type === "exit_code") {
       if (!Number.isInteger(item.value) || item.value < 0 || item.value > 255) throw new Error("Frozen application oracle has an invalid exit code.");
     } else if (typeof item.value !== "string" || !item.value.trim() || item.value.includes("\0") || Buffer.byteLength(item.value, "utf8") > 8192) {
       throw new Error("Frozen application oracle has an invalid text expectation.");
     }
-    if (!oracle.originalRequest.toLocaleLowerCase().includes(String(item.value).toLocaleLowerCase())) {
-      throw new Error("Frozen application oracle contains a value not present in the original user request.");
+    if (oracle.originalRequest.slice(item.sourceStart, item.sourceEnd) !== String(item.value)) {
+      throw new Error("Frozen application oracle source span does not exactly match its expectation.");
     }
-    return { id: item.id, criterionId: item.criterionId, type: item.type, value: item.value };
+    return {
+      id: item.id, criterionId: item.criterionId, type: item.type, value: item.value,
+      provenance: item.provenance, sourceStart: item.sourceStart, sourceEnd: item.sourceEnd
+    };
   });
   if (new Set(applicationAssertions.map(item => item.id)).size !== applicationAssertions.length) {
     throw new Error("Frozen application oracle contains duplicate assertion IDs.");
