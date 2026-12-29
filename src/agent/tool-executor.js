@@ -9,12 +9,41 @@ const { getTool } = require("./tool-registry");
 const { buildFileIndex, buildDependencyGraph, selectRelevantTests } = require("./project-index");
 const { resolveAccessiblePath, listAccessibleRoots } = require("../permissions/folder-permissions");
 const { fetchPublicHttpsPage, searchPublicWeb, validatePublicUrl } = require("./public-web-reader");
+const { SandboxRunner, normalizeInputSequence, normalizeAssertions, validatePinnedImage } = require("./sandbox-runner");
 
 const MAX_READ_BYTES = 80_000;
 const MAX_SEARCH_FILES = 1200;
 const MAX_SEARCH_BYTES = 2_000_000;
 const SOURCE_PATTERN = /\.(js|cjs|mjs|ts|tsx|jsx|json|md|html|css|py|rs|go|java|cs|txt|yml|yaml|toml|sh|ps1)$/i;
 const IGNORED = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", "vendor", "target", "venv", ".venv"]);
+
+function selectFrozenApplicationAssertions(acceptanceOracle, assertionIds) {
+  const ids = assertionIds === undefined ? [] : assertionIds;
+  if (!Array.isArray(ids) || ids.length > 16 ||
+      ids.some(id => typeof id !== "string" || !id.trim()) ||
+      new Set(ids).size !== ids.length) {
+    throw new Error("assertionIds must contain up to 16 unique frozen application assertion identifiers.");
+  }
+  if (!ids.length) {
+    return {
+      assertions: [],
+      acceptanceOracle: acceptanceOracle ? { ...acceptanceOracle, selectedAssertionIds: [] } : null
+    };
+  }
+  if (!acceptanceOracle || acceptanceOracle.version !== 1 || !Array.isArray(acceptanceOracle.applicationAssertions)) {
+    throw new Error("Application behavior checks must come from the pre-implementation task oracle.");
+  }
+  const available = new Map(acceptanceOracle.applicationAssertions.map(item => [item.id, item]));
+  const selected = ids.map(id => {
+    const item = available.get(id);
+    if (!item) throw new Error("Unknown pre-implementation application assertion ID: " + id);
+    return item;
+  });
+  return {
+    assertions: normalizeAssertions(selected.map(item => ({ type: item.type, value: item.value }))),
+    acceptanceOracle: { ...acceptanceOracle, selectedAssertionIds: [...ids] }
+  };
+}
 
 async function safeRoot(root) { return fs.realpath(root); }
 
@@ -170,7 +199,7 @@ function validateJavaScriptProposal(filePath, content) {
 }
 
 class ToolExecutor {
-  constructor({ root, taskState, commandApproval = false, networkApproval = false, publicWebReader = fetchPublicHttpsPage, publicWebSearcher = searchPublicWeb, signal, authorizedRoots = [], authorizedRootsProvider = null } = {}) {
+  constructor({ root, taskState, commandApproval = false, networkApproval = false, publicWebReader = fetchPublicHttpsPage, publicWebSearcher = searchPublicWeb, signal, authorizedRoots = [], authorizedRootsProvider = null, sandboxRunner = null } = {}) {
     if (!root) throw new Error("A workspace root is required.");
     this.root = root;
     this.taskState = taskState;
@@ -182,6 +211,7 @@ class ToolExecutor {
     this.authorizedRoots = Array.isArray(authorizedRoots) ? authorizedRoots : [];
     this.authorizedRootsProvider = typeof authorizedRootsProvider === "function" ? authorizedRootsProvider : null;
     this.proposal = null;
+    this.sandboxRunner = sandboxRunner || new SandboxRunner();
   }
 
   async currentAuthorizedRoots() {
@@ -223,6 +253,13 @@ class ToolExecutor {
       const approved = await this.commandApproval({ command, purpose, ...details });
       if (approved !== true) throw new Error("The user declined command execution: " + command);
     }
+  }
+
+  async requestApplicationApproval(details) {
+    if (typeof this.commandApproval !== "function") throw new Error("Application execution requires a callable native per-scenario approval callback.");
+    const approved = await this.commandApproval({ command: "Docker-isolated application scenario", purpose: "sandbox-execution", ...details });
+    if (approved !== true) throw new Error("The user declined this exact application scenario.");
+    return true;
   }
 
   async execute(name, args = {}) {
@@ -384,6 +421,39 @@ class ToolExecutor {
       } finally {
         await fs.rm(sandbox, { recursive: true, force: true });
       }
+    } else if (name === "run_application") {
+      if (!args || typeof args.program !== "string" || !/^(?:[A-Za-z0-9_./+-]{1,256})$/.test(args.program) || args.program.startsWith("-")) {
+        throw new Error("An executable name or absolute container path is required.");
+      }
+      const applicationArgs = args.args === undefined ? [] : args.args;
+      if (!Array.isArray(applicationArgs) || applicationArgs.length > 64 ||
+          applicationArgs.some(value => typeof value !== "string" || value.includes("\0") || value.length > 4096) ||
+          applicationArgs.reduce((sum,value) => sum + Buffer.byteLength(value, "utf8"), 0) > 16384) {
+        throw new Error("Application arguments must be at most 64 literal strings totalling no more than 16 KB.");
+      }
+      const timeoutMs = args.timeoutMs === undefined ? 30000 : args.timeoutMs;
+      if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300000) throw new Error("Application timeout must be between 1,000 and 300,000 milliseconds.");
+      if (Object.hasOwn(args, "assertions")) {
+        throw new Error("Application assertions cannot be invented in the run call; select assertionIds from the frozen pre-implementation task oracle.");
+      }
+      const inputSequence = normalizeInputSequence(args.inputSequence, timeoutMs);
+      const { assertions, acceptanceOracle } = selectFrozenApplicationAssertions(
+        this.taskState?.acceptanceOracle, args.assertionIds
+      );
+      if (typeof this.commandApproval !== "function") throw new Error("Application execution requires a callable native per-scenario approval callback.");
+      validatePinnedImage(this.sandboxRunner.image || process.env.LOCALCODER_SANDBOX_IMAGE);
+      if (this.signal?.aborted) throw new Error("Application execution was cancelled before approval.");
+      result = await this.sandboxRunner.run({
+        root: this.root, program: args.program, args: applicationArgs,
+        inputSequence, assertions, acceptanceOracle, proposedFiles: this.proposal?.changes || [], timeoutMs, signal: this.signal,
+        approve: async details => {
+          if (this.signal?.aborted) throw new Error("Application execution was cancelled before approval.");
+          const approved = await this.requestApplicationApproval(details);
+          if (this.signal?.aborted) throw new Error("Application execution was cancelled after approval.");
+          return approved === true;
+        }
+      });
+      if (this.taskState) this.taskState.testResults.push(result);
     } else if (name === "propose_edits") {
       if (!args || typeof args.summary !== "string" || !args.summary.trim() || !Array.isArray(args.changes) || !args.changes.length || args.changes.length > 8) {
         throw new Error("An edit proposal needs a summary and between 1 and 8 files.");

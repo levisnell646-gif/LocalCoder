@@ -52,7 +52,8 @@ async function approveAgentNetwork(request) {
 async function approveAgentCommand(request) {
   const command = typeof request?.command === "string" ? request.command : "an unknown command";
   const purpose = request?.purpose === "project-script" ? "project script" :
-    request?.purpose === "proposal-validation" ? "proposal validation" : "test/check command";
+    request?.purpose === "proposal-validation" ? "proposal validation" :
+    request?.purpose === "sandbox-execution" ? "sandboxed application" : "test/check command";
   const scriptLines = [];
   if (request?.purpose === "project-script") {
     scriptLines.push("package.json script: " + String(request.scriptBody || "").slice(0, 700));
@@ -60,11 +61,38 @@ async function approveAgentCommand(request) {
     if (request.hasPostHook) scriptLines.push("post" + request.script + ": " + String(request.postScriptBody || "").slice(0, 500));
   }
   const scriptDetail = scriptLines.length ? "\n" + scriptLines.join("\n").slice(0, 2200) : "";
+  const sandboxInput = request?.purpose === "sandbox-execution" ? (request.inputSequence || []) : [];
+  const sandboxInputBytes = sandboxInput.reduce((sum,item) => sum + Buffer.byteLength(String(item?.text || ""), "utf8"), 0);
+  const sandboxAssertions = request?.purpose === "sandbox-execution" && Array.isArray(request.assertions) ? request.assertions : [];
+  const sandboxOracle = request?.purpose === "sandbox-execution" ? request.acceptanceOracle : null;
+  const sandboxSelectedAssertions = Array.isArray(sandboxOracle?.selectedAssertions) ? sandboxOracle.selectedAssertions : [];
+  const sandboxDetail = request?.purpose === "sandbox-execution" ? [
+    "Executable: " + String(request.program || ""),
+    "Arguments: " + JSON.stringify(Array.isArray(request.args) ? request.args : []),
+    "Timeout: " + String(request.timeoutMs) + " ms",
+    "Pinned image: " + String(request.image || ""),
+    "Snapshot SHA-256: " + String(request.snapshot?.digest || "unavailable"),
+    "Snapshot: " + String(request.snapshot?.files ?? "?") + " files, " + String(request.snapshot?.bytes ?? "?") + " bytes",
+    "Staged files: " + JSON.stringify(Array.isArray(request.snapshot?.proposedFiles) ? request.snapshot.proposedFiles : []),
+    "Original user request (oracle source): " + String(sandboxOracle?.originalRequest || "No frozen task oracle").slice(0, 800),
+    "Pre-implementation objective SHA-256: " + String(sandboxOracle?.digest || "unavailable"),
+    "Selected oracle IDs SHA-256: " + String(sandboxOracle?.selectionDigest || "unavailable"),
+    "Complete original-request oracle selected: " + String(sandboxOracle?.completeSelection === true),
+    "Selected pre-code checks: " + (sandboxSelectedAssertions.length
+      ? JSON.stringify(sandboxSelectedAssertions.map(item => { const criterion = sandboxOracle?.criteria?.find(entry => entry.id === item.criterionId); return { id: item.id, criterionId: item.criterionId, provenance: item.provenance, originalRequestSpan: [item.sourceStart, item.sourceEnd], criterion: criterion?.description || "Criterion description unavailable", verification: criterion?.verification || "Verification method unavailable", type: item.type, value: item.value }; })).slice(0, 1800)
+      : "None; this run is diagnostic and cannot claim behavior acceptance."),
+    "Expected behavior checks SHA-256: " + String(request.assertionDigest || "unavailable"),
+    "Expected behavior checks: " + JSON.stringify(sandboxAssertions).slice(0, 1200),
+    "Stdin: " + sandboxInput.length + " step(s), " + sandboxInputBytes + " UTF-8 bytes; SHA-256 " + String(request.inputDigest || "unavailable") + "; " + JSON.stringify(sandboxInput.map(item => ({ delayMs: item.delayMs, text: String(item.text || "").slice(0, 120) }))).slice(0, 900),
+    "Approval is bound to the exact snapshot, original task oracle, selected checks, and scenario."
+  ].join("\n") : "";
   const answer = await dialog.showMessageBox(mainWindow, {
     type: "warning", buttons: ["Cancel", "Run this command"], defaultId: 0, cancelId: 0,
     title: "Approve " + purpose + "?",
     message: "Allow LocalCoder to run " + command + "?",
-    detail: "This command runs with the permissions of your current operating-system account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
+    detail: request?.purpose === "sandbox-execution" ?
+      "This executes inside a local Linux Docker container, not as a host process. It uses the exact pre-pulled digest-pinned image and immutable sanitized workspace snapshot, with network disabled, non-root execution, dropped capabilities, no-new-privileges and bounded resources. Filename-based secret exclusions are best-effort, not a guarantee. Docker is a trusted host service; containers are not VMs. This approval applies only to this exact snapshot and scenario.\\n\\n" + sandboxDetail :
+      "This command runs with the permissions of your current operating-system account. Project scripts and tests can read, change or delete accessible files and may use the network. Review the project before approving. LocalCoder will not request administrator access. Approval applies only to this execution." + scriptDetail
   });
   return answer.response === 1;
 }

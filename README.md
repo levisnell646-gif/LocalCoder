@@ -9,7 +9,8 @@ A local-first desktop coding agent built around locally hosted language models.
 - Objective engine that preserves the exact original request and establishes requirements, constraints, exclusions, ambiguities and verifiable acceptance criteria.
 - Project tools for listing, searching and reading files, finding declared symbols and textual references, inspecting imports/tests and common project manifests, mapping resolvable local dependency edges, recommending related tests with an explicit heuristic/fallback label, inspecting Git status/diff statistics, running explicitly approved test commands, and staging changes for review. Multi-step proposals automatically include bounded, workspace-only heuristic test recommendations in the review panel; they never execute automatically.
 - Exact-match targeted edit proposals for existing files, with ambiguity checks and preservation of earlier staged changes.
-- Proposal validation by copying the workspace, applying staged changes to that copy, and running explicitly approved tests/checks before human approval. This is a disposable working copy, not an operating-system security sandbox; commands still run with the current user's permissions.
+- Proposal validation by copying the workspace, applying staged changes to that copy, and running explicitly approved tests/checks before human approval. This remains a disposable working copy, not an operating-system security sandbox.
+- An opt-in `run_application` tool that executes one stdin/stdout/stderr scenario in a per-run Linux Docker container using a pre-pulled digest-pinned image. It uses no network, a non-root UID, a read-only sanitized workspace snapshot, dropped capabilities, no-new-privileges, CPU/memory/process limits, bounded stdin/output/time, and native per-scenario approval. It fails closed when Docker/Linux containers or the exact cached image are unavailable; it never falls back to host execution.
 - Multi-step model/tool orchestration exposed through the desktop UI, with structured protocol validation, iteration limits, repeated-call blocking, cancellation state, action history and explicit task states.
 - Lightweight language-aware symbol, import and test-file indexing for JavaScript, Python, Rust, Go, Java and C#.
 - Approval-gated file proposals; the tool framework never writes proposed files directly.
@@ -26,6 +27,7 @@ A local-first desktop coding agent built around locally hosted language models.
 - npm
 - Ollama installed locally
 - A coding model downloaded in Ollama
+- Docker Desktop or Docker Engine configured for Linux containers, plus an already-pulled image pinned by digest (only needed for application execution)
 
 ## Run
 
@@ -43,6 +45,21 @@ Model size is only an example. Choose a model and quantization that fit the comp
 npm test
 npm run check
 \`\`\`
+
+## Isolated application execution
+
+`run_application` is an optional tool for one bounded execution scenario. It requires the `Allow test execution` agent control and a separate native approval for each scenario. Configure `LOCALCODER_SANDBOX_IMAGE` to an image that is already present locally and pinned by its complete repository digest, for example `node:22-bookworm-slim@sha256:<64-hex-digest>` after independently obtaining and pulling the exact image. LocalCoder never pulls or updates the image.
+
+The runner first resolves and verifies a local Docker endpoint and Linux container engine, then verifies the exact cached image digest in `RepoDigests`. Every subsequent Docker CLI call is pinned to the verified endpoint rather than re-reading mutable context/host overrides. It creates a sanitized copy of the selected workspace; all dotenv files (including `.env.example`), hidden configuration, secret-named files/directories, hardlinks and symlinks are omitted. File reads and the final manifest are bounded, paths that collide on case-insensitive filesystems are rejected, and file hashes plus sizes are combined into a snapshot SHA-256. Any staged proposal is applied only inside this disposable snapshot, and the digest covers the staged content; the real workspace remains unchanged. The snapshot is frozen before native consent, which displays the image digest, snapshot digest, executable, exact arguments, timeout and a bounded stdin summary before one-run approval. The exact local image is also rejected if its metadata declares Docker volumes, avoiding implicit writable volume mounts outside the bounded workspace and temporary paths. The container has no network, runs as UID 65532, drops capabilities, disables privilege escalation, has a read-only root filesystem, bounded tmpfs, PID, memory, CPU, file-descriptor, timeout, stdin and output limits, and is removed after the scenario. `inputSequence` can provide delayed stdin steps for scripted terminal interactions; repeated calls can test different scenarios. A zero exit code alone is not application acceptance: each scenario must include one or more bounded expected-behavior assertions (`exit_code`, exact stdout/stderr, or stdout/stderr substring checks). LocalCoder reports `processSucceeded`, `acceptanceVerified`, each assertion result, and a separate overall `passed` value; missing assertions, mismatches, or truncated output cannot pass. The exact assertions and their SHA-256 digest are shown in the native approval dialog before the run. Assertions should be derived from the original user requirements and reviewed in that dialog; model-proposed assertions are deterministic oracles, but are not independently authoritative just because they passed.
+
+Example PowerShell setup after Docker is already installed and the exact image digest has been deliberately pulled:
+
+```powershell
+$env:LOCALCODER_SANDBOX_IMAGE = "node:22-bookworm-slim@sha256:<64-hex-digest>"
+npm start
+```
+
+This is Linux-container isolation, not a virtual machine or protection against Docker daemon/kernel vulnerabilities. It does not expose the Docker socket, host filesystem, external-folder grants or network to the container. A missing Docker engine/image is a hard error; LocalCoder does not execute the application on the host instead. The runner has mocked regression tests, but must still be exercised on the target Windows/Docker Desktop installation before it is considered production-verified.
 
 ## Live Ollama agent benchmark
 
