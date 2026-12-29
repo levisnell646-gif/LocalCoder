@@ -347,7 +347,8 @@ test("snapshot file identity checks reject path replacement and unverifiable ino
   await fs.writeFile(outside, "outside file must not be copied");
   let intercepted = false;
   fs.open = async (filename, ...args) => {
-    if (!intercepted && path.resolve(String(filename)) === path.resolve(source)) {
+    const normalized = path.resolve(String(filename)).replace(/\\\\/g, "/").toLowerCase();
+    if (!intercepted && normalized.endsWith("/src/app.js")) {
       intercepted = true;
       return originalOpen(outside, ...args);
     }
