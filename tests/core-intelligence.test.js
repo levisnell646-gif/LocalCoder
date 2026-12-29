@@ -7,7 +7,7 @@ const { createObjectiveDraft, establishObjective, assertObjectivePreserved } = r
 const { createInitialPlan, validatePlan } = require("../src/agent/planner");
 const { TaskState } = require("../src/agent/task-state");
 const { validateModelDecision, AgentOrchestrator, verifyAcceptanceEvidence, requestRequiresCodeProposal } = require("../src/agent/orchestrator");
-const { ToolExecutor } = require("../src/agent/tool-executor");
+const { ToolExecutor, selectFrozenApplicationAssertions } = require("../src/agent/tool-executor");
 const { TaskStore } = require("../src/agent/task-store");
 
 function objective() {
@@ -75,6 +75,30 @@ test("exit-code oracles require an explicit exit status in the original request"
     ...base, canonicalObjective: numericCoincidence.originalRequest,
     applicationAssertions: [{ id: "APP-EXIT", criterionId: "AC-1", type: "exit_code", value: 2 }]
   }), /explicit exit code or exit status/);
+});
+
+test("application runner selects only IDs from the frozen task oracle", () => {
+  const request = 'Build a CLI that prints "READY" to stdout.';
+  const objective = establishObjective(createObjectiveDraft(request), {
+    canonicalObjective: request,
+    requirements: ["Print READY to stdout"],
+    constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{
+      id: "AC-1", description: "The CLI prints READY", verification: "Capture stdout."
+    }],
+    applicationAssertions: [{
+      id: "APP-READY", criterionId: "AC-1", type: "stdout_contains", value: "READY"
+    }]
+  });
+  const task = new TaskState(objective);
+  const selected = selectFrozenApplicationAssertions(task.acceptanceOracle, ["APP-READY"]);
+  assert.deepEqual(selected.assertions, [{ type: "stdout_contains", value: "READY" }]);
+  assert.deepEqual(selected.acceptanceOracle.selectedAssertionIds, ["APP-READY"]);
+  assert.equal(selected.acceptanceOracle.digest, task.acceptanceOracle.digest);
+  assert.throws(() => selectFrozenApplicationAssertions(task.acceptanceOracle, ["APP-UNKNOWN"]), /Unknown pre-implementation/);
+  assert.throws(() => selectFrozenApplicationAssertions(task.acceptanceOracle, ["APP-READY", "APP-READY"]), /unique frozen application assertion/);
+  assert.deepEqual(selectFrozenApplicationAssertions(task.acceptanceOracle, []).assertions, []);
+  assert.throws(() => selectFrozenApplicationAssertions(null, ["APP-READY"]), /pre-implementation task oracle/);
 });
 
 test("objective analysis rejects invented output literals and unknown criterion bindings", () => {
