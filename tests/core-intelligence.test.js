@@ -61,6 +61,31 @@ test("objective analysis deterministically extracts explicit application literal
   assert.equal(objective.acceptanceCriteria.some(item => item.id === "USER-AC-1"), true);
 });
 
+test("original request parser recognizes typed stdout stderr and exit expectations only", () => {
+  const request = [
+    "Build a command line application.",
+    'stdout contains "READY".',
+    'stderr equals "NONE".',
+    'print "DONE" to stdout.',
+    "exit code 2.",
+    'Do not expect "NOPE" on stderr.'
+  ].join("\\n");
+  const objective = establishObjective(createObjectiveDraft(request), {
+    canonicalObjective: request, requirements: [], constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{ id: "AC-1", description: "Build the application", verification: "Run it." }]
+  });
+  assert.deepEqual(objective.applicationAssertions.map(item => [item.type, item.value]), [
+    ["stdout_contains", "READY"],
+    ["stderr_equals", "NONE"],
+    ["stdout_contains", "DONE"],
+    ["exit_code", 2]
+  ]);
+  for (const item of objective.applicationAssertions) {
+    assert.equal(request.slice(item.sourceStart, item.sourceEnd), String(item.value));
+    assert.equal(item.provenance, "original-user-request");
+  }
+});
+
 test("exit-code oracles are deterministically extracted only from explicit exit-code wording", () => {
   const request = "The CLI must exit with code 2 after an invalid command.";
   const draft = createObjectiveDraft(request);
