@@ -298,7 +298,7 @@ function throwIfAborted(signal) {
   throw reason instanceof Error ? reason : new Error("Application snapshot was cancelled.");
 }
 
-async function createSanitizedSnapshot(root, destination, limits = LIMITS, proposedFiles = [], signal) {
+async function createSanitizedSnapshot(root, destination, limits = LIMITS, proposedFiles = [], signal, openFile = fs.open) {
   throwIfAborted(signal);
   const realRoot = await fs.realpath(root);
   if (!(await fs.stat(realRoot)).isDirectory()) throw new Error("The selected application workspace must be a directory.");
@@ -349,7 +349,7 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
       const noFollow = typeof fsSync.constants.O_NOFOLLOW === "number" ? fsSync.constants.O_NOFOLLOW : 0;
       const pathIdentity = await fs.lstat(source, { bigint: true });
       if (!pathIdentity.isFile() || pathIdentity.isSymbolicLink()) throw new Error("Snapshot path changed to a non-regular file before opening: " + name);
-      const handle = await fs.open(source, fsSync.constants.O_RDONLY | noFollow);
+      const handle = await openFile(source, fsSync.constants.O_RDONLY | noFollow);
       try {
         const openedIdentity = await handle.stat({ bigint: true });
         assertSameFileIdentity(pathIdentity, openedIdentity, name);
