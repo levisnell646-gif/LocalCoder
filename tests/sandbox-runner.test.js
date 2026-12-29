@@ -198,8 +198,11 @@ test("approval binds execution to frozen copies of arguments and staged files", 
     assert.deepEqual(approved.args, ["src/app.js"]);
     assert.deepEqual(result.command, ["node", "src/app.js"]);
     const runArgs = docker.calls.find(item => item.args[0] === "run").args;
-    const programSeparator = runArgs.lastIndexOf("--");
-    assert.deepEqual(runArgs.slice(programSeparator + 1), ["node", "src/app.js"]);
+    const entrypointIndex = runArgs.indexOf("--entrypoint");
+    assert.ok(entrypointIndex > 0);
+    assert.equal(runArgs[entrypointIndex + 1], "node");
+    assert.equal(runArgs[entrypointIndex + 2], IMAGE);
+    assert.deepEqual(runArgs.slice(entrypointIndex + 3), ["src/app.js"]);
     const stagedEntry = approved.snapshot.manifest.find(item => item.path === "src/new.js");
     assert.ok(stagedEntry);
     assert.equal(stagedEntry.sha256, crypto.createHash("sha256").update("module.exports = 42;\\n").digest("hex"));
