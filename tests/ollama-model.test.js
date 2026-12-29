@@ -61,11 +61,12 @@ test("Ollama objective analysis still rejects missing acceptance criteria", asyn
   );
 });
 
-test("objective analysis requests a structured schema and disables thinking for concise output", async () => {
+test("objective analysis requests a structured schema and literal pre-implementation application oracles", async () => {
   const model = new OllamaModel({ model: "qwen3:4b" });
-  let opts;
+  let opts, systemPrompt;
   model.chat = async (messages, options) => {
     opts = options;
+    systemPrompt = messages[0].content;
     return JSON.stringify(validAnalysis({ canonicalObjective: "Fix multiply." }));
   };
   await model.analyzeObjective(createObjectiveDraft("Fix multiply."));
@@ -73,4 +74,8 @@ test("objective analysis requests a structured schema and disables thinking for 
   assert.equal(opts.format.type, "object");
   assert.ok(opts.format.required.includes("canonicalObjective"));
   assert.ok(opts.format.required.includes("acceptanceCriteria"));
+  assert.equal(opts.format.properties.applicationAssertions.maxItems, 16);
+  assert.deepEqual(opts.format.properties.applicationAssertions.items.required, ["id", "criterionId", "type", "value"]);
+  assert.match(systemPrompt, /only for exact stdout\\/stderr literals or exit codes explicitly stated in the original user request/);
+  assert.match(systemPrompt, /never invent expected output/);
 });
