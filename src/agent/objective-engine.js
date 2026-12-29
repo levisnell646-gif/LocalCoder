@@ -24,84 +24,70 @@ function extractExplicitApplicationAssertions(originalRequest) {
   const text = originalRequest;
   const matches = [];
   const seen = new Set();
-  const quotePattern = String.raw\`(["'\\x60])([^"'\\x60\\r\\n]{1,256})\\1\`;
-  const isNegative = value => /\\b(?:do\\s+not|don't|never|must\\s+not|should\\s+not|avoid|without)\\b/i.test(value);
-  const add = (type, value, start, end) => {
-    const key = type + ":" + value;
+  const quotePattern = String.raw`(["'\x60])([^"'\x60\r\n]{1,256})\1`;
+  const isNegative = context => /\b(?:do\s+not|don't|never|must\s+not|should\s+not|avoid|without)\b/i.test(context);
+  const add = (type, rawValue, start) => {
+    if (!rawValue || !rawValue.trim()) return;
+    const key = type + ':' + rawValue;
     if (seen.has(key)) return;
     seen.add(key);
-    matches.push({ type, value, start, end });
+    matches.push({ type, value: rawValue, start, end: start + rawValue.length });
   };
 
-  for (const stream of ["stdout", "stderr"]) {
-    const beforeStream = new RegExp(
-      "\\\\b" + stream + "\\\\b[^\\\\r\\\\n]{0,120}?" + quotePattern,
-      "gi"
-    );
+  for (const stream of ['stdout', 'stderr']) {
+    const beforeStream = new RegExp("\\\\b" + stream + "\\\\b[^\\\\r\\\\n]{0,120}?" + quotePattern, 'gi');
     for (const match of text.matchAll(beforeStream)) {
-      const value = match[2].trim();
-      const quoteOffset = match[0].lastIndexOf(match[2]);
+      const rawValue = match[2];
+      const quoteOffset = match[0].lastIndexOf(rawValue);
       const prefix = match[0].slice(0, quoteOffset);
       const context = text.slice(Math.max(0, match.index - 48), Math.min(text.length, match.index + match[0].length + 48));
-      if (!value || isNegative(context) ||
-          !/(?:contain|include|equal|exactly|should\\s+be|must\\s+be|is|:|=)/i.test(prefix)) continue;
-      const exact = /(?:exactly|equals?|equal|is\\s+exactly)/i.test(prefix);
-      const start = match.index + quoteOffset;
-      add(stream + (exact ? "_equals" : "_contains"), value, start, start + match[2].length);
+      if (isNegative(context) || !/(?:contain|include|equal|exactly|should\\s+be|must\\s+be|is|:|=)/i.test(prefix)) continue;
+      const exact = /(?:exactly|equals?|equal|should\\s+be|must\\s+be)/i.test(prefix);
+      add(stream + (exact ? '_equals' : '_contains'), rawValue, match.index + quoteOffset);
     }
 
-    const beforeStreamSuffix = new RegExp(
-      quotePattern + "[^\\\\r\\\\n]{0,80}?\\\\b(?:to|on)\\\\s+" + stream + "\\\\b",
-      "gi"
-    );
-    for (const match of text.matchAll(beforeStreamSuffix)) {
-      const value = match[2].trim();
-      const literalOffset = match[0].lastIndexOf(match[2]);
+    const afterStream = new RegExp(quotePattern + "[^\\\\r\\\\n]{0,80}?\\\\b(?:to|on)\\\\s+" + stream + "\\\\b", 'gi');
+    for (const match of text.matchAll(afterStream)) {
+      const rawValue = match[2];
+      const literalOffset = match[0].lastIndexOf(rawValue);
       const prefix = text.slice(Math.max(0, match.index - 100), match.index);
       const context = text.slice(Math.max(0, match.index - 48), Math.min(text.length, match.index + match[0].length + 48));
-      if (!value || isNegative(context) ||
-          !/\\b(?:print|prints|output|outputs|emit|emits|write|writes|produce|produces|send|sends)\\b/i.test(prefix)) continue;
+      if (isNegative(context) || !/\\b(?:print|prints|output|outputs|emit|emits|write|writes|produce|produces|send|sends)\\b/i.test(prefix)) continue;
       const exact = /(?:exactly|equals?|equal)/i.test(prefix);
-      const start = match.index + literalOffset;
-      add(stream + (exact ? "_equals" : "_contains"), value, start, start + match[2].length);
+      add(stream + (exact ? '_equals' : '_contains'), rawValue, match.index + literalOffset);
     }
   }
 
-  const exitCode = /\\b(?:exit\\s+(?:code|status)|return\\s+code)\\s*(?:(?:should|must|will)\\s+be\\s+|(?:is|of)\\s+|[=:]\\s*)?(\\d{1,3})\\b/gi;
+  const exitCode = /\b(?:exit\s+(?:code|status)|return\s+code)\s*(?:(?:should|must|will)\s+be\s+|(?:is|of)\s+|[=:]\s*)(\d{1,3})\b/gi;
   for (const match of text.matchAll(exitCode)) {
     const context = text.slice(Math.max(0, match.index - 48), Math.min(text.length, match.index + match[0].length + 48));
     if (isNegative(context)) continue;
-    const offset = match[0].lastIndexOf(match[1]);
-    const start = match.index + offset;
+    const literalOffset = match[0].lastIndexOf(match[1]);
     const value = Number(match[1]);
-    if (value < 0 || value > 255) continue;
-    add("exit_code", value, start, start + match[1].length);
+    if (value >= 0 && value <= 255) add('exit_code', value, match.index + literalOffset);
   }
 
   matches.sort((a, b) => a.start - b.start);
-  if (matches.length > 16) throw new Error("The original request contains more than 16 explicit application output expectations.");
+  if (matches.length > 16) throw new Error('The original request contains more than 16 explicit application output expectations.');
   const criteria = [];
   const assertions = [];
   for (let index = 0; index < matches.length; index++) {
     const item = matches[index];
-    const criterionId = "USER-AC-" + (index + 1);
-    const assertionId = "USER-APP-" + (index + 1);
-    const description = item.type === "exit_code"
-      ? "The original request explicitly requires exit code " + item.value + "."
-      : "The original request explicitly requires " + item.type.split("_")[0] + " to " +
-        (item.type.endsWith("_equals") ? "equal " : "contain ") + JSON.stringify(item.value) + ".";
-    const verification = item.type === "exit_code"
-      ? "Run the completed application and verify the process exits with code " + item.value + "."
-      : "Capture the complete " + item.type.split("_")[0] + " and compare it with the exact literal at original request characters " + item.start + "–" + item.end + ".";
-    criteria.push({ id: criterionId, description, verification, provenance: "original-user-request" });
-    assertions.push({
-      id: assertionId, criterionId, type: item.type, value: item.value,
-      provenance: "original-user-request", sourceStart: item.start, sourceEnd: item.end
-    });
+    const criterionId = 'USER-AC-' + (index + 1);
+    const assertionId = 'USER-APP-' + (index + 1);
+    const description = item.type === 'exit_code'
+      ? 'The original request explicitly requires exit code ' + item.value + '.'
+      : 'The original request explicitly requires ' + item.type.split('_')[0] + ' to ' +
+        (item.type.endsWith('_equals') ? 'equal ' : 'contain ') + JSON.stringify(item.value) + '.';
+    const verification = item.type === 'exit_code'
+      ? 'Run the completed application and verify it exits with code ' + item.value + '.'
+      : 'Capture the complete ' + item.type.split('_')[0] + ' and compare it with the exact literal at original request characters ' + item.start + '–' + item.end + '.';
+    criteria.push({ id: criterionId, description, verification, provenance: 'original-user-request' });
+    assertions.push({ id: assertionId, criterionId, type: item.type, value: item.value,
+      provenance: 'original-user-request', sourceStart: item.start, sourceEnd: item.end });
   }
   return { criteria, assertions };
 }
-
 function establishObjective(draft, analysis) {
   if (!draft || typeof draft.originalRequest !== "string") throw new Error("A valid task draft is required.");
   if (!analysis || typeof analysis.canonicalObjective !== "string" || !analysis.canonicalObjective.trim()) {
