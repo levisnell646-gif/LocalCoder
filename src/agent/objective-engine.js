@@ -62,7 +62,12 @@ function establishObjective(draft, analysis) {
       throw new Error("A frozen application text expectation must be a non-empty NUL-free string under 8 KB.");
     }
     const literal = String(assertion.value);
-    if (!draft.originalRequest.toLocaleLowerCase().includes(literal.toLocaleLowerCase())) {
+    if (assertion.type === "exit_code") {
+      const exitPhrase = new RegExp("\\b(?:exit\\s+(?:code|status)|return\\s+code)\\s*(?:is|of|=|:)?\\s*" + literal + "\\b", "i");
+      if (!exitPhrase.test(draft.originalRequest)) {
+        throw new Error("An exit_code oracle requires an explicit exit code or exit status in the original user request.");
+      }
+    } else if (!draft.originalRequest.toLocaleLowerCase().includes(literal.toLocaleLowerCase())) {
       throw new Error("Application expectations must be literal values explicitly present in the original user request.");
     }
     applicationAssertionBytes += Buffer.byteLength(literal, "utf8");
