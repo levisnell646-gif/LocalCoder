@@ -101,6 +101,32 @@ test("application runner selects only IDs from the frozen task oracle", () => {
   assert.throws(() => selectFrozenApplicationAssertions(null, ["APP-READY"]), /pre-implementation task oracle/);
 });
 
+test("run_application rejects caller-invented assertions before invoking the sandbox", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-oracle-tool-"));
+  const objective = establishObjective(createObjectiveDraft("Build a CLI that prints READY."), {
+    canonicalObjective: "Build a CLI that prints READY.",
+    requirements: ["Print READY"], constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{ id: "AC-1", description: "Print READY", verification: "Capture stdout." }],
+    applicationAssertions: [{ id: "APP-READY", criterionId: "AC-1", type: "stdout_contains", value: "READY" }]
+  });
+  const task = new TaskState(objective);
+  let sandboxCalls = 0;
+  const executor = new ToolExecutor({
+    root, taskState: task, commandApproval: async () => true,
+    sandboxRunner: {
+      image: "example.test/localcoder@sha256:" + "a".repeat(64),
+      run: async () => { sandboxCalls += 1; return { passed: true }; }
+    }
+  });
+  try {
+    await assert.rejects(executor.execute("run_application", {
+      program: "node", assertions: [{ type: "stdout_contains", value: "invented" }]
+    }), /cannot be invented in the run call/);
+    assert.equal(sandboxCalls, 0);
+    assert.equal(executor.taskState.acceptanceOracle.digest, task.acceptanceOracle.digest);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("objective analysis rejects invented output literals and unknown criterion bindings", () => {
   const draft = createObjectiveDraft("Build a small app.");
   const base = {
