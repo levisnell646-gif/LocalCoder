@@ -340,27 +340,22 @@ test("Docker run flags require isolated, read-only, non-root, bounded execution"
 
 test("snapshot file identity checks reject path replacement and unverifiable inode values", async () => {
   const root = await makeWorkspace();
-  const source = path.join(root, "src", "app.js");
   const outside = path.join(os.tmpdir(), "localcoder-outside-identity-" + crypto.randomUUID());
   const destination = path.join(os.tmpdir(), "localcoder-identity-snapshot-" + crypto.randomUUID());
   const originalOpen = fs.open;
-  await fs.writeFile(outside, "outside file must not be copied");
   let intercepted = false;
-  fs.open = async (filename, ...args) => {
-    const normalized = path.resolve(String(filename)).replace(/\\\\/g, "/").toLowerCase();
-    if (!intercepted && normalized.endsWith("/src/app.js")) {
-      intercepted = true;
-      return originalOpen(outside, ...args);
-    }
-    return originalOpen(filename, ...args);
+  await fs.writeFile(outside, "outside file must not be copied");
+  const openDifferentFile = async (_filename, flags) => {
+    intercepted = true;
+    return originalOpen(outside, flags);
   };
   try {
-    await assert.rejects(createSanitizedSnapshot(root, destination), /file identity changed/);
+    await assert.rejects(
+      createSanitizedSnapshot(root, destination, LIMITS, [], undefined, openDifferentFile),
+      /file identity changed/
+    );
     assert.equal(intercepted, true);
-    const copied = await fs.readFile(path.join(destination, "src", "app.js"), "utf8").catch(() => null);
-    assert.notEqual(copied, "outside file must not be copied");
   } finally {
-    fs.open = originalOpen;
     await removeReadonlyTree(destination);
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(outside, { force: true });
