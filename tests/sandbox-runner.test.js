@@ -14,7 +14,7 @@ const { ToolExecutor } = require("../src/agent/tool-executor");
 
 const IMAGE = "registry.example/localcoder-node@sha256:" + "a".repeat(64);
 
-function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///var/run/docker.sock", digests, volumes = null, hang = false, exitCode = 0 } = {}) {
+function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///var/run/docker.sock", digests, volumes = null, hang = false, exitCode = 0, outputBeforeHang = "", onRunStart } = {}) {
   const calls = [];
   let runningContainer = null;
   let receivedInput = "";
@@ -52,6 +52,8 @@ function fakeDocker({ image = IMAGE, platform = "linux", dockerHost = "unix:///v
       const cidPath = args[cidIndex + 1];
       const cidReady = fs.writeFile(cidPath, "b".repeat(64));
       child.stdin.on("data", chunk => { receivedInput += chunk.toString(); });
+      if (outputBeforeHang) void cidReady.then(() => child.stdout.write(outputBeforeHang));
+      if (typeof onRunStart === "function") onRunStart(child);
       child.stdin.on("end", () => {
         if (!hang) {
           cidReady.then(() => setImmediate(() => child.finish(exitCode, null, "app stdout\n", "app stderr\n")));
@@ -452,6 +454,47 @@ test("a declared nonzero exit code can be an expected application outcome", asyn
     assert.equal(result.passed, true);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+test("matching output before application timeout is not accepted as verified behavior", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker({ hang: true, outputBeforeHang: "ready\\n" });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, limits: { maxTimeoutMs: 1000 } });
+    const result = await runner.run({
+      root, program: "node", args: ["app.js"], timeoutMs: 1000,
+      assertions: [{ type: "exit_code", value: 0 }, { type: "stdout_contains", value: "ready" }],
+      approve: async () => true
+    });
+    assert.equal(result.stdout, "ready\\n");
+    assert.equal(result.timedOut, true);
+    assert.equal(result.processSucceeded, false);
+    assert.equal(result.acceptanceVerified, false);
+    assert.equal(result.passed, false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("matching output before caller cancellation is not accepted as verified behavior", async () => {
+  const root = await makeWorkspace();
+  const controller = new AbortController();
+  const docker = fakeDocker({
+    hang: true,
+    outputBeforeHang: "ready\\n",
+    onRunStart: () => setTimeout(() => controller.abort(new Error("cancelled during application run")), 40)
+  });
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl, limits: { maxTimeoutMs: 1000 } });
+    const result = await runner.run({
+      root, program: "node", args: ["app.js"], timeoutMs: 1000, signal: controller.signal,
+      assertions: [{ type: "exit_code", value: 0 }, { type: "stdout_contains", value: "ready" }],
+      approve: async () => true
+    });
+    assert.equal(result.stdout, "ready\\n");
+    assert.equal(result.cancelled, true);
+    assert.equal(result.processSucceeded, false);
+    assert.equal(result.acceptanceVerified, false);
+    assert.equal(result.passed, false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("runner timeout stops only its own named container and reports no pass", async () => {
   const root = await makeWorkspace();
   const docker = fakeDocker({ hang: true });
