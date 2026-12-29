@@ -7,14 +7,6 @@ const objectiveSchema = {
   properties: {
     canonicalObjective: { type: "string" },
     requirements: textArray, constraints: textArray, exclusions: textArray, ambiguities: textArray,
-    applicationAssertions: { type: "array", maxItems: 16, items: {
-      type: "object", properties: {
-        id: { type: "string" }, criterionId: { type: "string" },
-        type: { type: "string", enum: ["exit_code", "stdout_equals", "stdout_contains", "stderr_equals", "stderr_contains"] },
-        value: {}
-      },
-      required: ["id", "criterionId", "type", "value"], additionalProperties: false
-    } },
     acceptanceCriteria: { type: "array", items: {
       type: "object", properties: { id: { type: "string" }, description: { type: "string" }, verification: { type: "string" } },
       required: ["id", "description", "verification"], additionalProperties: false
@@ -53,7 +45,7 @@ class OllamaModel {
     const raw = await this.chat([
       {
         role: "system",
-        content: "Return one JSON object matching the provided schema. Preserve the exact intended scope; copy the original request into canonicalObjective. Requirements: requested actions. Constraints and exclusions: ONLY restrictions explicitly written by the user; never invent restrictions on tests or other files. If none, use []. For simple tasks use one concise observable acceptance criterion (id AC-1, description, verification); for larger tasks cover all requested outcomes. Also produce applicationAssertions only for exact stdout/stderr literals or exit codes explicitly stated in the original user request. Each assertion must have a unique id, a criterionId referring to an acceptance criterion, a supported type, and the exact literal value; never invent expected output. If the request does not specify a literal observable value, use an empty array. These are frozen pre-implementation oracles and must not be inferred from code that has not been written. Ambiguities: [] if the request is actionable. Standard programming and arithmetic terms (e.g. product means multiplication) are not ambiguities. Only list a missing decision that genuinely prevents progress. Do not claim file inspection."
+        content: "Return one JSON object matching the provided schema. Preserve the exact intended scope; copy the original request into canonicalObjective. Requirements: requested actions. Constraints and exclusions: ONLY restrictions explicitly written by the user; never invent restrictions on tests or other files. If none, use []. For simple tasks use one concise observable acceptance criterion (id AC-1, description, verification); for larger tasks cover all requested outcomes. Do not produce applicationAssertions, expected stdout/stderr literals, exit codes, or smoke-test expectations. Those checks are extracted deterministically by LocalCoder from explicit typed expectations in the original user request before implementation. If the request contains no explicit typed output or exit expectation, the application acceptance oracle remains empty and any later run is diagnostic only. Ambiguities: [] if the request is actionable. Standard programming and arithmetic terms (e.g. product means multiplication) are not ambiguities. Only list a missing decision that genuinely prevents progress. Do not claim file inspection."
       },
       {
         role: "user",
