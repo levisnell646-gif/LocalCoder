@@ -171,7 +171,16 @@ function normalizeAcceptanceOracle(oracle, assertions) {
     }
     return item;
   });
-  return deepFreeze({ ...payload, digest: expectedDigest, selectedAssertionIds: [...selectedIds], selectedAssertions });
+  const completeSelection = selectedIds.length === applicationAssertions.length &&
+    applicationAssertions.every(item => selectedIds.includes(item.id));
+  const selectedAssertionIds = [...selectedIds];
+  const selectionDigest = crypto.createHash("sha256").update(JSON.stringify({
+    objectiveDigest: expectedDigest, selectedAssertionIds
+  })).digest("hex");
+  return deepFreeze({
+    ...payload, digest: expectedDigest, selectedAssertionIds, selectedAssertions,
+    completeSelection, selectionDigest
+  });
 }
 
 function evaluateAssertions(assertions, result, acceptanceOracle = null) {
@@ -194,7 +203,8 @@ function evaluateAssertions(assertions, result, acceptanceOracle = null) {
     result.exitCode === expectedExitCode && !result.timedOut && !result.cancelled &&
     !result.signal && completeOutput;
   const behaviorAssertions = assertions.filter(item => item.type !== "exit_code");
-  const oracleBound = acceptanceOracle !== null && acceptanceOracle.selectedAssertions.length === assertions.length && assertions.length > 0;
+  const oracleBound = acceptanceOracle !== null && acceptanceOracle.completeSelection === true &&
+    acceptanceOracle.selectedAssertions.length === assertions.length && assertions.length > 0;
   const acceptanceVerified = assertions.length > 0 && behaviorAssertions.length > 0 && oracleBound &&
     processSucceeded && checks.every(item => item.passed);
   const reason = assertions.length === 0
@@ -216,7 +226,13 @@ function evaluateAssertions(assertions, result, acceptanceOracle = null) {
                 : checks.some(item => !item.passed)
                   ? "One or more expected-behavior assertions failed."
                   : null;
-  return { assertionResults: checks, processSucceeded, acceptanceVerified, reason, acceptanceOracleDigest: oracleBound ? acceptanceOracle.digest : null, selectedAssertionIds: oracleBound ? [...acceptanceOracle.selectedAssertionIds] : [] };
+  return {
+    assertionResults: checks, processSucceeded, acceptanceVerified, reason,
+    acceptanceOracleDigest: oracleBound ? acceptanceOracle.digest : acceptanceOracle?.digest || null,
+    acceptanceSelectionDigest: acceptanceOracle?.selectionDigest || null,
+    selectedAssertionIds: acceptanceOracle ? [...acceptanceOracle.selectedAssertionIds] : [],
+    completeOracleSelection: acceptanceOracle?.completeSelection === true
+  };
 }
 function isInside(root, candidate) {
   const relative = path.relative(root, candidate);
@@ -813,6 +829,8 @@ class SandboxRunner {
         acceptanceFailure: behavioral.reason,
         acceptanceOracleDigest: behavioral.acceptanceOracleDigest,
         selectedAssertionIds: behavioral.selectedAssertionIds,
+        acceptanceSelectionDigest: behavioral.acceptanceSelectionDigest,
+        completeOracleSelection: behavioral.completeOracleSelection,
         timedOut: run.timedOut, cancelled: run.cancelled, signal: run.signal,
         elapsedMs: Date.now() - started,
         stdout: run.stdout, stderr: run.stderr,
