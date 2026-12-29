@@ -59,6 +59,24 @@ test("objective analysis only freezes application literals present in the origin
   }]);
 });
 
+test("exit-code oracles require an explicit exit status in the original request", () => {
+  const request = "The CLI must exit with code 2 after an invalid command.";
+  const draft = createObjectiveDraft(request);
+  const base = {
+    canonicalObjective: request, requirements: [], constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{ id: "AC-1", description: "Invalid command exits with status 2", verification: "Run invalid command." }]
+  };
+  const valid = establishObjective(draft, {
+    ...base, applicationAssertions: [{ id: "APP-EXIT", criterionId: "AC-1", type: "exit_code", value: 2 }]
+  });
+  assert.equal(valid.applicationAssertions[0].value, 2);
+  const numericCoincidence = createObjectiveDraft("Build version 2 of a command line application.");
+  assert.throws(() => establishObjective(numericCoincidence, {
+    ...base, canonicalObjective: numericCoincidence.originalRequest,
+    applicationAssertions: [{ id: "APP-EXIT", criterionId: "AC-1", type: "exit_code", value: 2 }]
+  }), /explicit exit code or exit status/);
+});
+
 test("objective analysis rejects invented output literals and unknown criterion bindings", () => {
   const draft = createObjectiveDraft("Build a small app.");
   const base = {
@@ -110,6 +128,7 @@ test("task state freezes and persists its acceptance oracle across resume", () =
   assert.equal(restored.acceptanceOracle.digest, task.acceptanceOracle.digest);
   assert.ok(Object.isFrozen(restored.acceptanceOracle));
   assert.ok(Object.isFrozen(restored.acceptanceOracle.applicationAssertions));
+  assert.throws(() => { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; }, TypeError);
   assert.throws(() => { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; }, TypeError);
 
   const corrupted = { ...snapshot, acceptanceOracle: { ...snapshot.acceptanceOracle, digest: "0".repeat(64) } };
