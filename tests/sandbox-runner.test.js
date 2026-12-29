@@ -191,6 +191,27 @@ test("runner rejects remote Docker contexts before image inspection", async () =
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("a completed matching application without an explicit pre-code literal remains diagnostic only", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker();
+  const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+  try {
+    const result = await runScenario(runner, {
+      root, program: "node", args: ["src/app.js"], timeoutMs: 1000,
+      assertions: [{ type: "stdout_contains", value: "app stdout" }],
+      acceptanceOracle: null,
+      approve: async details => {
+        assert.equal(details.acceptanceOracle, null);
+        return true;
+      }
+    });
+    assert.equal(result.processSucceeded, true);
+    assert.equal(result.acceptanceVerified, false);
+    assert.equal(result.acceptanceOracleDigest, null);
+    assert.match(result.acceptanceFailure, /No matching pre-implementation application oracle/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("runner rejects tampered or mismatched pre-implementation application oracles", () => {
   const assertions = [{ type: "stdout_contains", value: "READY" }];
   const oracle = makeTestOracle(assertions);
