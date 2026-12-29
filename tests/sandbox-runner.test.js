@@ -159,6 +159,25 @@ test("runner rejects remote Docker contexts before image inspection", async () =
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("concurrent scenarios keep their verified Docker endpoints isolated", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker();
+  const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+  const endpointA = "unix:///var/run/docker-a.sock";
+  const endpointB = "unix:///var/run/docker-b.sock";
+  try {
+    const results = await Promise.all([
+      runner.inspectDocker(undefined, { dockerHost: endpointA }),
+      runner.inspectDocker(undefined, { dockerHost: endpointB })
+    ]);
+    assert.deepEqual(results.sort(), [endpointA, endpointB].sort());
+    const infoCalls = docker.calls.filter(call => call.args[0] === "info");
+    assert.equal(infoCalls.length, 2);
+    assert.deepEqual(infoCalls.map(call => call.rawArgs[1]).sort(), [endpointA, endpointB].sort());
+    assert.equal(Object.hasOwn(runner, "dockerEndpoint"), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("post-discovery Docker commands pin the verified local endpoint", async () => {
   const root = await makeWorkspace(), docker = fakeDocker();
   const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
