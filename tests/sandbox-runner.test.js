@@ -8,7 +8,7 @@ const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const {
   SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence,
-  normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, buildDockerRunArgs
+  normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, buildDockerRunArgs, assertSameFileIdentity
 } = require("../src/agent/sandbox-runner");
 const { ToolExecutor } = require("../src/agent/tool-executor");
 
@@ -336,6 +336,41 @@ test("Docker run flags require isolated, read-only, non-root, bounded execution"
   assert.equal(args.includes("--privileged"), false);
   assert.equal(args.includes("--network=host"), false);
   assert.equal(args.includes("/var/run/docker.sock"), false);
+});
+
+test("snapshot file identity checks reject path replacement and unverifiable inode values", async () => {
+  const root = await makeWorkspace();
+  const source = path.join(root, "src", "app.js");
+  const outside = path.join(os.tmpdir(), "localcoder-outside-identity-" + crypto.randomUUID());
+  const destination = path.join(os.tmpdir(), "localcoder-identity-snapshot-" + crypto.randomUUID());
+  const originalOpen = fs.open;
+  await fs.writeFile(outside, "outside file must not be copied");
+  let intercepted = false;
+  fs.open = async (filename, ...args) => {
+    if (!intercepted && path.resolve(String(filename)) === path.resolve(source)) {
+      intercepted = true;
+      return originalOpen(outside, ...args);
+    }
+    return originalOpen(filename, ...args);
+  };
+  try {
+    await assert.rejects(createSanitizedSnapshot(root, destination), /file identity changed/);
+    assert.equal(intercepted, true);
+    const copied = await fs.readFile(path.join(destination, "src", "app.js"), "utf8").catch(() => null);
+    assert.notEqual(copied, "outside file must not be copied");
+  } finally {
+    fs.open = originalOpen;
+    await removeReadonlyTree(destination);
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(outside, { force: true });
+    await fs.rm(destination, { recursive: true, force: true });
+  }
+
+  const identity = { dev: 1n, ino: 2n };
+  assert.doesNotThrow(() => assertSameFileIdentity(identity, { dev: 1n, ino: 2n }, "same-file"));
+  assert.throws(() => assertSameFileIdentity(identity, { dev: 1n, ino: 3n }, "replaced-file"), /file identity changed/);
+  assert.throws(() => assertSameFileIdentity(identity, { dev: 2n, ino: 2n }, "replaced-volume"), /file identity changed/);
+  assert.throws(() => assertSameFileIdentity(identity, { dev: 1n, ino: 0n }, "unknown-inode"), /cannot prove a stable file identity/);
 });
 
 test("snapshot skips secrets, hidden data and symlinks but includes source and dependencies", async () => {
