@@ -570,7 +570,7 @@ class SandboxRunner {
     return new Promise((resolve, reject) => {
       const stdout = [], stderr = [];
       let stdoutBytes = 0, stderrBytes = 0, stdoutTruncated = false, stderrTruncated = false;
-      let timedOut = false, cancelled = false, settled = false, terminationRequested = false, child, timer, killTimer, hardTimer, stopPromise;
+      let timedOut = false, cancelled = false, settled = false, terminationRequested = false, inputError = null, child, timer, killTimer, hardTimer, stopPromise;
       const inputTimers = [];
       const clearInputs = () => { for (const timerId of inputTimers) clearTimeout(timerId); inputTimers.length = 0; };
       const stop = () => {
@@ -636,12 +636,13 @@ class SandboxRunner {
       catch (error) { reject(error); return; }
       child.stdout?.on("data", chunk => append(stdout, chunk, true));
       child.stdin?.on("error", error => {
-        if (settled) return;
-        void finish(new Error("Application stdin stream failed: " + error.message));
+        if (settled || inputError) return;
+        inputError = new Error("Application stdin stream failed: " + error.message);
+        requestTermination();
       });
       child.stderr?.on("data", chunk => append(stderr, chunk, false));
       child.once("error", error => { void finish(error); });
-      child.once("close", (code, closeSignal) => { void finish(null, code, closeSignal); });
+      child.once("close", (code, closeSignal) => { void finish(inputError, code, closeSignal); });
       timer = setTimeout(() => {
         timedOut = true;
         requestTermination();
