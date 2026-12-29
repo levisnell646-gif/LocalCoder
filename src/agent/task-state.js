@@ -6,11 +6,35 @@ const TASK_STATUSES = new Set([
   "completed", "partially_completed", "failed", "cancelled"
 ]);
 
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
+function createAcceptanceOracle(objective) {
+  const payload = {
+    version: 1,
+    originalRequest: objective.originalRequest,
+    canonicalObjective: objective.canonicalObjective || objective.originalRequest,
+    criteria: (objective.acceptanceCriteria || []).map(item => ({
+      id: item.id, description: item.description, verification: item.verification
+    })),
+    applicationAssertions: (objective.applicationAssertions || []).map(item => ({
+      id: item.id, criterionId: item.criterionId, type: item.type, value: item.value
+    }))
+  };
+  const digest = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  return deepFreeze({ ...payload, digest });
+}
+
 class TaskState {
   constructor(objective) {
     if (!objective || typeof objective.originalRequest !== "string") throw new Error("Task objective is required.");
     this.id = objective.id || crypto.randomUUID();
     this.objective = structuredClone(objective);
+    this.acceptanceOracle = createAcceptanceOracle(this.objective);
     this.status = objective.status || "needs_analysis";
     this.plan = [];
     this.observations = [];
@@ -76,6 +100,10 @@ class TaskState {
       throw new Error("Saved task iteration is invalid.");
     }
     const task = new TaskState(snapshot.objective);
+    const expectedOracle = task.acceptanceOracle;
+    if (snapshot.acceptanceOracle && snapshot.acceptanceOracle.digest !== expectedOracle.digest) {
+      throw new Error("Saved task acceptance oracle does not match its original objective.");
+    }
     for (const key of ["id", "status", "plan", "observations", "actions", "proposedChanges", "testResults", "errors", "createdAt", "updatedAt", "iteration", "cancelled", "conversation"]) {
       if (snapshot[key] !== undefined) task[key] = structuredClone(snapshot[key]);
     }
@@ -88,7 +116,7 @@ class TaskState {
 
   snapshot() {
     return structuredClone({
-      id: this.id, objective: this.objective, status: this.status, plan: this.plan,
+      id: this.id, objective: this.objective, acceptanceOracle: this.acceptanceOracle, status: this.status, plan: this.plan,
       observations: this.observations, actions: this.actions, proposedChanges: this.proposedChanges,
       testResults: this.testResults, errors: this.errors, iteration: this.iteration,
       createdAt: this.createdAt, updatedAt: this.updatedAt, cancelled: this.cancelled,
@@ -97,4 +125,4 @@ class TaskState {
   }
 }
 
-module.exports = { TaskState, TASK_STATUSES };
+module.exports = { TaskState, TASK_STATUSES, createAcceptanceOracle };
