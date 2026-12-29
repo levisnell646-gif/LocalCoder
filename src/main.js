@@ -77,7 +77,7 @@ async function approveAgentCommand(request) {
     "Original user request (oracle source): " + String(sandboxOracle?.originalRequest || "No frozen task oracle").slice(0, 800),
     "Pre-implementation objective SHA-256: " + String(sandboxOracle?.digest || "unavailable"),
     "Selected pre-code checks: " + (sandboxSelectedAssertions.length
-      ? JSON.stringify(sandboxSelectedAssertions.map(item => ({ id: item.id, criterionId: item.criterionId, type: item.type, value: item.value }))).slice(0, 1500)
+      ? JSON.stringify(sandboxSelectedAssertions.map(item => { const criterion = sandboxOracle?.criteria?.find(entry => entry.id === item.criterionId); return { id: item.id, criterionId: item.criterionId, criterion: criterion?.description || "Criterion description unavailable", verification: criterion?.verification || "Verification method unavailable", type: item.type, value: item.value }; })).slice(0, 1800)
       : "None; this run is diagnostic and cannot claim behavior acceptance."),
     "Expected behavior checks SHA-256: " + String(request.assertionDigest || "unavailable"),
     "Expected behavior checks: " + JSON.stringify(sandboxAssertions).slice(0, 1200),
