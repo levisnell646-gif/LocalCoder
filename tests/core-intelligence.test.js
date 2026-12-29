@@ -108,6 +108,10 @@ test("task state freezes and persists its acceptance oracle across resume", () =
   snapshot.conversation = [{ role: "user", content: "resume" }];
   const restored = TaskState.restore(snapshot);
   assert.equal(restored.acceptanceOracle.digest, task.acceptanceOracle.digest);
+  assert.ok(Object.isFrozen(restored.acceptanceOracle));
+  assert.ok(Object.isFrozen(restored.acceptanceOracle.applicationAssertions));
+  assert.throws(() => { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; }, TypeError);
+
   const corrupted = { ...snapshot, acceptanceOracle: { ...snapshot.acceptanceOracle, digest: "0".repeat(64) } };
   assert.throws(() => TaskState.restore(corrupted), /does not match its original objective/);
 });
