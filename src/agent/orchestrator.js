@@ -61,6 +61,7 @@ class AgentOrchestrator {
       constraints: objective.constraints,
       exclusions: objective.exclusions,
       acceptanceCriteria: objective.acceptanceCriteria,
+      applicationAssertions: objective.applicationAssertions || [],
       plan: task.plan,
       instruction: "Investigate the project, ground all conclusions in tool evidence, use tools as needed, submit code only through propose_changes, and finish with criterion-by-criterion evidence. Do not claim completion without verification."
     }) }];
