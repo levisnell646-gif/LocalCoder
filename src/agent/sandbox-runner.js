@@ -459,6 +459,13 @@ function buildDockerRunArgs({ image, snapshot, containerName, cidfile, program, 
   ];
 }
 
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
 class SandboxRunner {
   constructor({ image = process.env.LOCALCODER_SANDBOX_IMAGE, spawnImpl = spawn, limits = LIMITS, dockerHost = process.env.DOCKER_HOST, dockerContext = process.env.DOCKER_CONTEXT } = {}) {
     this.image = image;
@@ -641,8 +648,19 @@ class SandboxRunner {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > this.limits.maxTimeoutMs) {
       throw new Error("Application timeout must be between 1,000 and " + this.limits.maxTimeoutMs + " milliseconds.");
     }
-    const inputs = normalizeInputSequence(inputSequence, timeoutMs, this.limits);
-    const assertions = normalizeAssertions(rawAssertions, this.limits);
+    if (proposedFiles !== undefined && (!Array.isArray(proposedFiles) || proposedFiles.length > 8)) {
+      throw new Error("At most eight staged application files can be included in one sandbox scenario.");
+    }
+    const approvedProgram = program;
+    const approvedArgs = Object.freeze([...args]);
+    const approvedFiles = Object.freeze((proposedFiles || []).map(change => {
+      if (!change || typeof change !== "object" || typeof change.path !== "string" || typeof change.content !== "string") {
+        throw new Error("Each staged application file needs a relative path and text content.");
+      }
+      return Object.freeze({ path: change.path, content: change.content });
+    }));
+    const inputs = deepFreeze(normalizeInputSequence(inputSequence, timeoutMs, this.limits));
+    const assertions = deepFreeze(normalizeAssertions(rawAssertions, this.limits));
     const image = validatePinnedImage(this.image);
     await this.inspectDocker(signal);
     await this.inspectImage(image, signal);
@@ -651,28 +669,27 @@ class SandboxRunner {
     const snapshotPath = path.join(temporaryRoot, "workspace");
     const cidfile = path.join(temporaryRoot, "container-id");
     try {
-      const snapshot = await createSanitizedSnapshot(root, snapshotPath, this.limits, proposedFiles, signal);
-      const approvalDetails = {
-        image, program, args: [...args], timeoutMs,
-        inputSequence: inputs.map(item => ({ delayMs: item.delayMs, text: item.text })),
+      const snapshot = deepFreeze(await createSanitizedSnapshot(root, snapshotPath, this.limits, approvedFiles, signal));
+      const approvalDetails = deepFreeze({
+        image, program: approvedProgram, args: approvedArgs, timeoutMs,
+        inputSequence: inputs,
         inputBytes: inputs.reduce((sum,item) => sum + Buffer.byteLength(item.text, "utf8"), 0),
         inputDigest: crypto.createHash("sha256").update(JSON.stringify(inputs)).digest("hex"),
-        assertions: assertions.map(item => ({ ...item })),
+        assertions,
         assertionDigest: crypto.createHash("sha256").update(JSON.stringify(assertions)).digest("hex"),
-        snapshot: { digest: snapshot.digest, files: snapshot.files, bytes: snapshot.bytes,
-          proposedFiles: [...snapshot.proposedFiles], manifest: snapshot.manifest }
-      };
+        snapshot
+      });
       throwIfAborted(signal);
       if (await approve(approvalDetails) !== true) throw new Error("The user did not approve this exact application snapshot and scenario.");
       throwIfAborted(signal);
       const containerName = "localcoder-" + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
-      const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program, args });
+      const dockerArgs = buildDockerRunArgs({ image, snapshot: snapshotPath, containerName, cidfile, program: approvedProgram, args: approvedArgs });
       const started = Date.now();
       const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal });
       const behavioral = evaluateAssertions(assertions, run);
       const processSucceeded = behavioral.processSucceeded;
       return {
-        command: [program, ...args], containerId: run.containerId,
+        command: [approvedProgram, ...approvedArgs], containerId: run.containerId,
         exitCode: run.exitCode,
         passed: processSucceeded && behavioral.acceptanceVerified,
         processSucceeded,
