@@ -39,66 +39,69 @@ test("objective establishment requires unique criteria and verification methods"
   assert.equal(established.acceptanceCriteria.length, 2);
 });
 
-test("objective analysis only freezes application literals present in the original request", () => {
-  const draft = createObjectiveDraft('Build an app that prints "READY" to stdout.');
+test("objective analysis deterministically extracts explicit application literals from the original request", () => {
+  const request = 'Build an app that prints "READY" to stdout.';
+  const draft = createObjectiveDraft(request);
   const objective = establishObjective(draft, {
     canonicalObjective: draft.originalRequest,
     requirements: ["Build an app"],
-    constraints: [],
-    exclusions: [],
-    ambiguities: [],
+    constraints: [], exclusions: [], ambiguities: [],
     acceptanceCriteria: [{
       id: "AC-1", description: "The app prints READY", verification: "Run the app and capture stdout."
     }],
     applicationAssertions: [{
-      id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "READY"
+      id: "MODEL-INVENTED", criterionId: "AC-1", type: "stdout_contains", value: "NOT-READY"
     }]
   });
+  const start = request.indexOf("READY");
   assert.deepEqual(objective.applicationAssertions, [{
-    id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "READY"
+    id: "USER-APP-1", criterionId: "USER-AC-1", type: "stdout_contains", value: "READY",
+    provenance: "original-user-request", sourceStart: start, sourceEnd: start + "READY".length
   }]);
+  assert.equal(objective.acceptanceCriteria.some(item => item.id === "USER-AC-1"), true);
 });
 
-test("exit-code oracles require an explicit exit status in the original request", () => {
+test("exit-code oracles are deterministically extracted only from explicit exit-code wording", () => {
   const request = "The CLI must exit with code 2 after an invalid command.";
   const draft = createObjectiveDraft(request);
-  const base = {
-    canonicalObjective: request, requirements: [], constraints: [], exclusions: [], ambiguities: [],
-    acceptanceCriteria: [{ id: "AC-1", description: "Invalid command exits with status 2", verification: "Run invalid command." }]
-  };
   const valid = establishObjective(draft, {
-    ...base, applicationAssertions: [{ id: "APP-EXIT", criterionId: "AC-1", type: "exit_code", value: 2 }]
+    canonicalObjective: request, requirements: [], constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{ id: "AC-1", description: "Invalid command exits with status 2", verification: "Run invalid command." }],
+    applicationAssertions: [{ id: "MODEL-EXIT", criterionId: "AC-1", type: "exit_code", value: 2 }]
   });
-  assert.equal(valid.applicationAssertions[0].value, 2);
+  const start = request.indexOf("2");
+  assert.deepEqual(valid.applicationAssertions, [{
+    id: "USER-APP-1", criterionId: "USER-AC-1", type: "exit_code", value: 2,
+    provenance: "original-user-request", sourceStart: start, sourceEnd: start + 1
+  }]);
   const numericCoincidence = createObjectiveDraft("Build version 2 of a command line application.");
-  assert.throws(() => establishObjective(numericCoincidence, {
-    ...base, canonicalObjective: numericCoincidence.originalRequest,
-    applicationAssertions: [{ id: "APP-EXIT", criterionId: "AC-1", type: "exit_code", value: 2 }]
-  }), /explicit exit code or exit status/);
+  const absent = establishObjective(numericCoincidence, {
+    canonicalObjective: numericCoincidence.originalRequest,
+    requirements: [], constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{ id: "AC-1", description: "Build CLI", verification: "Run it." }],
+    applicationAssertions: [{ id: "MODEL-EXIT", criterionId: "AC-1", type: "exit_code", value: 2 }]
+  });
+  assert.deepEqual(absent.applicationAssertions, []);
 });
 
-test("application runner selects only IDs from the frozen task oracle", () => {
+test("application runner selects only IDs deterministically extracted from the frozen task oracle", () => {
   const request = 'Build a CLI that prints "READY" to stdout.';
   const objective = establishObjective(createObjectiveDraft(request), {
     canonicalObjective: request,
     requirements: ["Print READY to stdout"],
     constraints: [], exclusions: [], ambiguities: [],
-    acceptanceCriteria: [{
-      id: "AC-1", description: "The CLI prints READY", verification: "Capture stdout."
-    }],
-    applicationAssertions: [{
-      id: "APP-READY", criterionId: "AC-1", type: "stdout_contains", value: "READY"
-    }]
+    acceptanceCriteria: [{ id: "AC-1", description: "The CLI prints READY", verification: "Capture stdout." }],
+    applicationAssertions: [{ id: "MODEL-READY", criterionId: "AC-1", type: "stdout_contains", value: "READY" }]
   });
   const task = new TaskState(objective);
-  const selected = selectFrozenApplicationAssertions(task.acceptanceOracle, ["APP-READY"]);
+  const selected = selectFrozenApplicationAssertions(task.acceptanceOracle, ["USER-APP-1"]);
   assert.deepEqual(selected.assertions, [{ type: "stdout_contains", value: "READY" }]);
-  assert.deepEqual(selected.acceptanceOracle.selectedAssertionIds, ["APP-READY"]);
+  assert.deepEqual(selected.acceptanceOracle.selectedAssertionIds, ["USER-APP-1"]);
   assert.equal(selected.acceptanceOracle.digest, task.acceptanceOracle.digest);
   assert.throws(() => selectFrozenApplicationAssertions(task.acceptanceOracle, ["APP-UNKNOWN"]), /Unknown pre-implementation/);
-  assert.throws(() => selectFrozenApplicationAssertions(task.acceptanceOracle, ["APP-READY", "APP-READY"]), /unique frozen application assertion/);
+  assert.throws(() => selectFrozenApplicationAssertions(task.acceptanceOracle, ["USER-APP-1", "USER-APP-1"]), /unique frozen application assertion/);
   assert.deepEqual(selectFrozenApplicationAssertions(task.acceptanceOracle, []).assertions, []);
-  assert.throws(() => selectFrozenApplicationAssertions(null, ["APP-READY"]), /pre-implementation task oracle/);
+  assert.throws(() => selectFrozenApplicationAssertions(null, ["USER-APP-1"]), /pre-implementation task oracle/);
 });
 
 test("run_application rejects caller-invented assertions before invoking the sandbox", async () => {
@@ -127,45 +130,27 @@ test("run_application rejects caller-invented assertions before invoking the san
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("objective analysis rejects invented output literals and unknown criterion bindings", () => {
+test("model-supplied application assertions are ignored; only explicit request literals are frozen", () => {
   const draft = createObjectiveDraft("Build a small app.");
-  const base = {
+  const objective = establishObjective(draft, {
     canonicalObjective: draft.originalRequest,
     requirements: ["Build a small app"],
     constraints: [], exclusions: [], ambiguities: [],
-    acceptanceCriteria: [{
-      id: "AC-1", description: "The app behaves correctly", verification: "Run the app."
-    }]
-  };
-  assert.throws(() => establishObjective(draft, {
-    ...base, applicationAssertions: [{
-      id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "invented-output"
-    }]
-  }), /explicitly present in the original user request/);
-  assert.throws(() => establishObjective(draft, {
-    ...base, applicationAssertions: [{
-      id: "APP-1", criterionId: "AC-404", type: "stdout_contains", value: "app"
-    }]
-  }), /Invalid pre-implementation application assertion/);
-  assert.throws(() => establishObjective(draft, {
-    ...base, applicationAssertions: [
-      { id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "app" },
-      { id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "app" }
+    acceptanceCriteria: [{ id: "AC-1", description: "The app behaves correctly", verification: "Run the app." }],
+    applicationAssertions: [
+      { id: "MODEL-1", criterionId: "AC-404", type: "stdout_contains", value: "invented-output" },
+      { id: "MODEL-1", criterionId: "AC-1", type: "stdout_contains", value: "app" }
     ]
-  }), /Invalid pre-implementation application assertion/);
+  });
+  assert.deepEqual(objective.applicationAssertions, []);
 });
 
-test("task state freezes and persists its acceptance oracle across resume", () => {
-  const objective = {
-    originalRequest: 'Build a CLI that prints "READY".',
-    canonicalObjective: 'Build a CLI that prints "READY".',
-    acceptanceCriteria: [{
-      id: "AC-1", description: "Print READY", verification: "Capture stdout."
-    }],
-    applicationAssertions: [{
-      id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "READY"
-    }]
-  };
+test("task state freezes and persists its deterministic acceptance oracle across resume", () => {
+  const request = 'Build a CLI that prints "READY" to stdout.';
+  const objective = establishObjective(createObjectiveDraft(request), {
+    canonicalObjective: request, requirements: ["Print READY"], constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{ id: "AC-1", description: "Print READY", verification: "Capture stdout." }]
+  });
   const task = new TaskState(objective);
   assert.ok(Object.isFrozen(task.acceptanceOracle));
   assert.ok(Object.isFrozen(task.acceptanceOracle.criteria));
@@ -178,9 +163,8 @@ test("task state freezes and persists its acceptance oracle across resume", () =
   assert.equal(restored.acceptanceOracle.digest, task.acceptanceOracle.digest);
   assert.ok(Object.isFrozen(restored.acceptanceOracle));
   assert.ok(Object.isFrozen(restored.acceptanceOracle.applicationAssertions));
-  try { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; } catch {}\n  assert.equal(restored.acceptanceOracle.applicationAssertions[0].value, "READY");
-  assert.throws(() => { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; }, TypeError);
-
+  try { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; } catch {}
+  assert.equal(restored.acceptanceOracle.applicationAssertions[0].value, "READY");
   const corrupted = { ...snapshot, acceptanceOracle: { ...snapshot.acceptanceOracle, digest: "0".repeat(64) } };
   assert.throws(() => TaskState.restore(corrupted), /does not match its original objective/);
 });
