@@ -607,6 +607,10 @@ class SandboxRunner {
       try { child = this.spawnImpl("docker", this.pinnedDockerArgs(dockerArgs), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: this.dockerEnvironment() }); }
       catch (error) { reject(error); return; }
       child.stdout?.on("data", chunk => append(stdout, chunk, true));
+      child.stdin?.on("error", error => {
+        if (settled) return;
+        void finish(new Error("Application stdin stream failed: " + error.message));
+      });
       child.stderr?.on("data", chunk => append(stderr, chunk, false));
       child.once("error", error => { void finish(error); });
       child.once("close", (code, closeSignal) => { void finish(null, code, closeSignal); });
