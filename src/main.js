@@ -64,6 +64,8 @@ async function approveAgentCommand(request) {
   const sandboxInput = request?.purpose === "sandbox-execution" ? (request.inputSequence || []) : [];
   const sandboxInputBytes = sandboxInput.reduce((sum,item) => sum + Buffer.byteLength(String(item?.text || ""), "utf8"), 0);
   const sandboxAssertions = request?.purpose === "sandbox-execution" && Array.isArray(request.assertions) ? request.assertions : [];
+  const sandboxOracle = request?.purpose === "sandbox-execution" ? request.acceptanceOracle : null;
+  const sandboxSelectedAssertions = Array.isArray(sandboxOracle?.selectedAssertions) ? sandboxOracle.selectedAssertions : [];
   const sandboxDetail = request?.purpose === "sandbox-execution" ? [
     "Executable: " + String(request.program || ""),
     "Arguments: " + JSON.stringify(Array.isArray(request.args) ? request.args : []),
@@ -72,10 +74,15 @@ async function approveAgentCommand(request) {
     "Snapshot SHA-256: " + String(request.snapshot?.digest || "unavailable"),
     "Snapshot: " + String(request.snapshot?.files ?? "?") + " files, " + String(request.snapshot?.bytes ?? "?") + " bytes",
     "Staged files: " + JSON.stringify(Array.isArray(request.snapshot?.proposedFiles) ? request.snapshot.proposedFiles : []),
+    "Original user request (oracle source): " + String(sandboxOracle?.originalRequest || "No frozen task oracle").slice(0, 800),
+    "Pre-implementation objective SHA-256: " + String(sandboxOracle?.digest || "unavailable"),
+    "Selected pre-code checks: " + (sandboxSelectedAssertions.length
+      ? JSON.stringify(sandboxSelectedAssertions.map(item => ({ id: item.id, criterionId: item.criterionId, type: item.type, value: item.value }))).slice(0, 1500)
+      : "None; this run is diagnostic and cannot claim behavior acceptance."),
     "Expected behavior checks SHA-256: " + String(request.assertionDigest || "unavailable"),
-    "Expected behavior checks: " + JSON.stringify(sandboxAssertions).slice(0, 1600),
-    "Stdin: " + sandboxInput.length + " step(s), " + sandboxInputBytes + " UTF-8 bytes; SHA-256 " + String(request.inputDigest || "unavailable") + "; " + JSON.stringify(sandboxInput.map(item => ({ delayMs: item.delayMs, text: String(item.text || "").slice(0, 120) }))).slice(0, 1100),
-    "Approval is bound to the exact snapshot digest and scenario."
+    "Expected behavior checks: " + JSON.stringify(sandboxAssertions).slice(0, 1200),
+    "Stdin: " + sandboxInput.length + " step(s), " + sandboxInputBytes + " UTF-8 bytes; SHA-256 " + String(request.inputDigest || "unavailable") + "; " + JSON.stringify(sandboxInput.map(item => ({ delayMs: item.delayMs, text: String(item.text || "").slice(0, 120) }))).slice(0, 900),
+    "Approval is bound to the exact snapshot, original task oracle, selected checks, and scenario."
   ].join("\n") : "";
   const answer = await dialog.showMessageBox(mainWindow, {
     type: "warning", buttons: ["Cancel", "Run this command"], defaultId: 0, cancelId: 0,
