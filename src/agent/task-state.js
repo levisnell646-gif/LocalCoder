@@ -19,10 +19,11 @@ function createAcceptanceOracle(objective) {
     originalRequest: objective.originalRequest,
     canonicalObjective: objective.canonicalObjective || objective.originalRequest,
     criteria: (objective.acceptanceCriteria || []).map(item => ({
-      id: item.id, description: item.description, verification: item.verification
+      id: item.id, description: item.description, verification: item.verification, provenance: item.provenance || "objective-analysis"
     })),
     applicationAssertions: (objective.applicationAssertions || []).map(item => ({
-      id: item.id, criterionId: item.criterionId, type: item.type, value: item.value
+      id: item.id, criterionId: item.criterionId, type: item.type, value: item.value,
+      provenance: item.provenance, sourceStart: item.sourceStart, sourceEnd: item.sourceEnd
     }))
   };
   const digest = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
