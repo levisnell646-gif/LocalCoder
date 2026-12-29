@@ -124,9 +124,19 @@ function establishObjective(draft, analysis) {
   // Acceptance oracles are extracted locally from typed literals in the original
   // request. The objective model cannot author, edit, or upgrade these checks.
   const explicit = extractExplicitApplicationAssertions(draft.originalRequest);
-  const acceptanceCriteria = [...modelAcceptanceCriteria, ...explicit.criteria.map(item => ({
-    ...item, status: "pending", evidence: []
-  }))];
+  const reservedCriterionIds = new Set(modelAcceptanceCriteria.map(item => item.id));
+  const oracleCriterionIds = new Map();
+  const oracleCriteria = explicit.criteria.map(item => {
+    let id = item.id;
+    while (reservedCriterionIds.has(id)) id = "USER-" + id;
+    reservedCriterionIds.add(id);
+    oracleCriterionIds.set(item.id, id);
+    return { ...item, id, status: "pending", evidence: [] };
+  });
+  const applicationAssertions = explicit.assertions.map(item => ({
+    ...item, criterionId: oracleCriterionIds.get(item.criterionId)
+  }));
+  const acceptanceCriteria = [...modelAcceptanceCriteria, ...oracleCriteria];
   if (acceptanceCriteria.length > 30) {
     throw new Error("The objective plus explicit application oracle exceeds the 30 acceptance-criterion limit.");
   }
@@ -139,7 +149,7 @@ function establishObjective(draft, analysis) {
     exclusions: list(analysis.exclusions || [], "exclusions"),
     ambiguities: list(analysis.ambiguities || [], "ambiguities"),
     acceptanceCriteria,
-    applicationAssertions: explicit.assertions,
+    applicationAssertions,
     status: (analysis.ambiguities || []).length ? "needs_clarification" : "ready",
     updatedAt: new Date().toISOString()
   };
