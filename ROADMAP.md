@@ -47,3 +47,16 @@ Status is based on checked-in implementation; a code path is not marked producti
 - Local runtime smoke tests for Ollama and LocalAI.
 - Real Docker isolation tests on Windows Docker Desktop; verify no network, host writes, credential visibility or orphaned processes.
 - No paid APIs, automatic image pulls, public tunnels, or weakened approvals.
+
+
+## Pre-implementation application acceptance oracle
+
+- [x] Remove model-authored expected stdout/stderr values and exit codes from the objective-analysis schema.
+- [x] Deterministically extract only explicitly typed literal expectations from the original request (stdout/stderr contains/equal, explicit numeric exit code/status), with exact source offsets and negative-phrase rejection.
+- [x] Freeze the oracle into TaskState before planning/code execution and persist it across task snapshots/resume using a SHA-256 digest.
+- [x] Restrict `run_application` to selecting assertion IDs from that frozen oracle; reject arbitrary post-hoc assertion values.
+- [x] Verify the selected values and source spans against the original request and bind the objective digest plus selected-ID digest into native approval.
+- [x] Require complete selection of every explicit user oracle before `acceptanceVerified` can become true; partial runs are diagnostic only.
+- [ ] Verify the complete change on the six-platform CI matrix for the exact PR head.
+- [ ] Validate the parser against additional natural-language phrasings and false-positive/negation cases with the local model disconnected.
+- [ ] Live Docker Desktop run after the Windows companion reconnects; verify the actual app behavior against the frozen oracle.
