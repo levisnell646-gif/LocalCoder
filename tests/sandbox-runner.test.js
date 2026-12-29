@@ -16,15 +16,29 @@ const IMAGE = "registry.example/localcoder-node@sha256:" + "a".repeat(64);
 
 function makeTestOracle(assertions) {
   if (!Array.isArray(assertions) || assertions.length === 0) return null;
-  const applicationAssertions = assertions.map((item, index) => ({
-    id: "APP-" + (index + 1), criterionId: "AC-TEST", type: item.type, value: item.value
-  }));
+  const applicationAssertions = assertions.map((item, index) => {
+    const value = String(item.value);
+    const originalRequest = "The test task explicitly requires " + value;
+    const sourceStart = originalRequest.indexOf(value);
+    return {
+      id: "APP-" + (index + 1), criterionId: "AC-TEST", type: item.type, value: item.value,
+      provenance: "original-user-request", sourceStart, sourceEnd: sourceStart + value.length
+    };
+  });
   const expectedText = applicationAssertions.map(item => String(item.value)).filter(Boolean).join(" and ");
+  const originalRequest = "The test task explicitly requires " + expectedText;
+  for (const item of applicationAssertions) {
+    item.sourceStart = originalRequest.indexOf(String(item.value));
+    item.sourceEnd = item.sourceStart + String(item.value).length;
+  }
   const payload = {
-    version: 1,
-    originalRequest: "The test task explicitly requires " + expectedText,
+    version: 1, originalRequest,
     canonicalObjective: "Verify the explicit observable behavior requested by the test.",
-    criteria: [{ id: "AC-TEST", description: "The task's explicit observable behavior.", verification: "Compare expected output with the completed application run." }],
+    criteria: [{
+      id: "AC-TEST", description: "The task's explicit observable behavior.",
+      verification: "Compare expected output with the completed application run.",
+      provenance: "original-user-request"
+    }],
     applicationAssertions
   };
   return {
