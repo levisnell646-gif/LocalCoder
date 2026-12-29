@@ -61,7 +61,7 @@ test("Ollama objective analysis still rejects missing acceptance criteria", asyn
   );
 });
 
-test("objective analysis requests a structured schema and literal pre-implementation application oracles", async () => {
+test("objective analysis does not let the model author application expectations", async () => {
   const model = new OllamaModel({ model: "qwen3:4b" });
   let opts, systemPrompt;
   model.chat = async (messages, options) => {
@@ -74,8 +74,7 @@ test("objective analysis requests a structured schema and literal pre-implementa
   assert.equal(opts.format.type, "object");
   assert.ok(opts.format.required.includes("canonicalObjective"));
   assert.ok(opts.format.required.includes("acceptanceCriteria"));
-  assert.equal(opts.format.properties.applicationAssertions.maxItems, 16);
-  assert.deepEqual(opts.format.properties.applicationAssertions.items.required, ["id", "criterionId", "type", "value"]);
-  assert.match(systemPrompt, /only for exact stdout.*stderr literals or exit codes explicitly stated in the original user request/);
-  assert.match(systemPrompt, /never invent expected output/);
+  assert.equal(Object.hasOwn(opts.format.properties, "applicationAssertions"), false);
+  assert.match(systemPrompt, /Do not produce applicationAssertions/);
+  assert.match(systemPrompt, /extracted deterministically by LocalCoder/);
 });
