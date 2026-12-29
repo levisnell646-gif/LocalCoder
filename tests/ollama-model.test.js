@@ -207,7 +207,7 @@ test("plain chat can omit structured output and inference options", async () => 
   let request;
   global.fetch = async (_url, options) => {
     request = options;
-    return { ok: true, json: async () => ({ message: { content: "hello" } }) };
+    return new Response(JSON.stringify({ done: true, done_reason: "stop", message: { content: "hello" } }));
   };
   try {
     const model = new OllamaModel({ model: "qwen3:4b" });
@@ -216,5 +216,65 @@ test("plain chat can omit structured output and inference options", async () => 
     assert.equal(Object.hasOwn(body, "format"), false);
     assert.equal(Object.hasOwn(body, "options"), false);
     assert.equal(request.redirect, "error");
+  } finally { global.fetch = previousFetch; }
+});
+
+test("non-stream chat bounds response bytes and requires an explicit completed response", async () => {
+  const previousFetch = global.fetch;
+  try {
+    global.fetch = async () => new Response(JSON.stringify({
+      done: true, done_reason: "stop", message: { content: "x".repeat(256) }
+    }));
+    const model = new OllamaModel({ model: "qwen3:4b" });
+    await assert.rejects(
+      model.chat([{ role: "user", content: "test" }], { maxResponseBytes: 128 }),
+      /exceeded the 128 byte response limit/
+    );
+
+    for (const item of [
+      { payload: { done: false, message: { content: "partial" } }, expected: /without an explicit done:true/ },
+      { payload: { done: true, done_reason: "length", message: { content: "partial" } }, expected: /output-token limit/ },
+      { payload: { done: true, done_reason: "stop", message: { content: "ok" } }, expected: null }
+    ]) {
+      global.fetch = async () => new Response(JSON.stringify(item.payload));
+      if (item.expected) {
+        await assert.rejects(model.chat([{ role: "user", content: "test" }]), item.expected);
+      } else {
+        assert.equal(await model.chat([{ role: "user", content: "test" }]), "ok");
+      }
+    }
+  } finally { global.fetch = previousFetch; }
+});
+
+test("non-stream chat rejects malformed JSON and invalid UTF-8 without accepting content", async () => {
+  const previousFetch = global.fetch;
+  const model = new OllamaModel({ model: "qwen3:4b" });
+  try {
+    global.fetch = async () => new Response("{not-json");
+    await assert.rejects(model.chat([{ role: "user", content: "test" }]), /malformed JSON/);
+
+    global.fetch = async () => new Response(Buffer.from([0xff, 0xfe, 0xfd]));
+    await assert.rejects(model.chat([{ role: "user", content: "test" }]), /invalid UTF-8/);
+  } finally { global.fetch = previousFetch; }
+});
+
+test("non-stream chat propagates cancellation while reading the response body", async () => {
+  const previousFetch = global.fetch;
+  const controller = new AbortController();
+  const model = new OllamaModel({ model: "qwen3:4b" });
+  global.fetch = async (_url, options) => ({
+    ok: true,
+    body: new ReadableStream({
+      pull(stream) {
+        options.signal.addEventListener("abort", () => {
+          stream.error(options.signal.reason || new Error("cancelled while reading response"));
+        }, { once: true });
+      }
+    })
+  });
+  try {
+    const pending = model.chat([{ role: "user", content: "test" }], { signal: controller.signal });
+    setTimeout(() => controller.abort(new Error("cancelled while reading response")), 10);
+    await assert.rejects(pending, /cancelled while reading response/);
   } finally { global.fetch = previousFetch; }
 });
