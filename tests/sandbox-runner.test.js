@@ -166,6 +166,47 @@ test("post-discovery Docker commands pin the verified local endpoint", async () 
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("approval binds execution to frozen copies of arguments and staged files", async () => {
+  const root = await makeWorkspace();
+  const docker = fakeDocker();
+  const args = ["src/app.js"];
+  const staged = [{ path: "src/new.js", content: "module.exports = 42;\\n" }];
+  let approved;
+  try {
+    const runner = new SandboxRunner({ image: IMAGE, spawnImpl: docker.spawnImpl });
+    const pending = runner.run({
+      root, program: "node", args, proposedFiles: staged, timeoutMs: 1000,
+      assertions: [{ type: "stdout_contains", value: "app stdout" }],
+      approve: async details => {
+        approved = details;
+        assert.equal(Object.isFrozen(details), true);
+        assert.equal(Object.isFrozen(details.args), true);
+        assert.equal(Object.isFrozen(details.snapshot), true);
+        assert.equal(Object.isFrozen(details.snapshot.manifest), true);
+        assert.equal(Object.isFrozen(details.snapshot.manifest[0]), true);
+        return true;
+      }
+    });
+
+    // Mutate caller-owned input immediately after run() reaches its first async boundary.
+    args[0] = "mutated.js";
+    staged[0].content = "module.exports = 99;\\n";
+    staged.push({ path: "src/extra.js", content: "extra" });
+
+    const result = await pending;
+    assert.equal(result.passed, true);
+    assert.deepEqual(approved.args, ["src/app.js"]);
+    assert.deepEqual(result.command, ["node", "src/app.js"]);
+    const runArgs = docker.calls.find(item => item.args[0] === "run").args;
+    const programSeparator = runArgs.lastIndexOf("--");
+    assert.deepEqual(runArgs.slice(programSeparator + 1), ["node", "src/app.js"]);
+    const stagedEntry = approved.snapshot.manifest.find(item => item.path === "src/new.js");
+    assert.ok(stagedEntry);
+    assert.equal(stagedEntry.sha256, crypto.createHash("sha256").update("module.exports = 42;\\n").digest("hex"));
+    assert.equal(approved.snapshot.manifest.some(item => item.path === "src/extra.js"), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("declined or cancelled snapshot approval never launches a container", async () => {
   const root = await makeWorkspace();
   const declined = fakeDocker();
