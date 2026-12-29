@@ -79,7 +79,7 @@ async function approveAgentCommand(request) {
     "Selected oracle IDs SHA-256: " + String(sandboxOracle?.selectionDigest || "unavailable"),
     "Complete original-request oracle selected: " + String(sandboxOracle?.completeSelection === true),
     "Selected pre-code checks: " + (sandboxSelectedAssertions.length
-      ? JSON.stringify(sandboxSelectedAssertions.map(item => { const criterion = sandboxOracle?.criteria?.find(entry => entry.id === item.criterionId); return { id: item.id, criterionId: item.criterionId, criterion: criterion?.description || "Criterion description unavailable", verification: criterion?.verification || "Verification method unavailable", type: item.type, value: item.value }; })).slice(0, 1800)
+      ? JSON.stringify(sandboxSelectedAssertions.map(item => { const criterion = sandboxOracle?.criteria?.find(entry => entry.id === item.criterionId); return { id: item.id, criterionId: item.criterionId, provenance: item.provenance, originalRequestSpan: [item.sourceStart, item.sourceEnd], criterion: criterion?.description || "Criterion description unavailable", verification: criterion?.verification || "Verification method unavailable", type: item.type, value: item.value }; })).slice(0, 1800)
       : "None; this run is diagnostic and cannot claim behavior acceptance."),
     "Expected behavior checks SHA-256: " + String(request.assertionDigest || "unavailable"),
     "Expected behavior checks: " + JSON.stringify(sandboxAssertions).slice(0, 1200),
