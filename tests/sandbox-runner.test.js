@@ -234,6 +234,19 @@ test("runner rejects tampered or mismatched pre-implementation application oracl
   assert.deepEqual(accepted.selectedAssertionIds, ["APP-1"]);
   assert.throws(() => normalizeAcceptanceOracle({ ...oracle, originalRequest: "different task" }, assertions), /digest does not match/);
   assert.throws(() => normalizeAcceptanceOracle(oracle, [{ type: "stdout_contains", value: "NOT READY" }]), /differs from its frozen/);
+  const multiple = makeTestOracle([
+    { type: "stdout_contains", value: "READY" },
+    { type: "stderr_contains", value: "WARNING" }
+  ]);
+  const partial = normalizeAcceptanceOracle(multiple, [{ type: "stdout_contains", value: "READY" }]);
+  assert.equal(partial.completeSelection, false);
+  assert.ok(partial.selectionDigest);
+  const partialResult = evaluateAssertions([{ type: "stdout_contains", value: "READY" }], {
+    exitCode: 0, stdout: "READY", stderr: "", stdoutTruncated: false, stderrTruncated: false
+  }, partial);
+  assert.equal(partialResult.acceptanceVerified, false);
+  assert.equal(partialResult.completeOracleSelection, false);
+  assert.equal(partialResult.acceptanceSelectionDigest, partial.selectionDigest);
   assert.throws(() => normalizeAcceptanceOracle({ ...oracle, selectedAssertionIds: ["APP-UNKNOWN"] }, assertions), /differs from its frozen/);
 });
 
