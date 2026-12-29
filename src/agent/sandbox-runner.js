@@ -152,6 +152,17 @@ function shouldSkipFile(name) {
     lower === ".ds_store" || lower === "thumbs.db";
 }
 
+function assertSameFileIdentity(expected, actual, filename) {
+  if (!expected || !actual || typeof expected.dev !== "bigint" || typeof expected.ino !== "bigint" ||
+      typeof actual.dev !== "bigint" || typeof actual.ino !== "bigint" ||
+      expected.ino === 0n || actual.ino === 0n) {
+    throw new Error("Snapshot cannot prove a stable file identity on this filesystem: " + filename);
+  }
+  if (expected.dev !== actual.dev || expected.ino !== actual.ino) {
+    throw new Error("Snapshot file identity changed while opening or copying: " + filename);
+  }
+}
+
 async function readHandleBounded(handle, maxBytes, filename) {
   const chunks = [];
   let total = 0;
@@ -336,17 +347,34 @@ async function createSanitizedSnapshot(root, destination, limits = LIMITS, propo
       const realFile = await fs.realpath(source);
       if (!isInside(realRoot, realFile)) throw new Error("Snapshot file resolved outside the selected workspace.");
       const noFollow = typeof fsSync.constants.O_NOFOLLOW === "number" ? fsSync.constants.O_NOFOLLOW : 0;
+      const pathIdentity = await fs.lstat(source, { bigint: true });
+      if (!pathIdentity.isFile() || pathIdentity.isSymbolicLink()) throw new Error("Snapshot path changed to a non-regular file before opening: " + name);
       const handle = await fs.open(source, fsSync.constants.O_RDONLY | noFollow);
       try {
+        const openedIdentity = await handle.stat({ bigint: true });
+        assertSameFileIdentity(pathIdentity, openedIdentity, name);
+        const pathAfterOpen = await fs.lstat(source, { bigint: true });
+        if (!pathAfterOpen.isFile() || pathAfterOpen.isSymbolicLink()) throw new Error("Snapshot path became a link or non-file while opening: " + name);
+        assertSameFileIdentity(openedIdentity, pathAfterOpen, name);
+
         const opened = await handle.stat();
         if (!opened.isFile() || opened.size > limits.maxFileBytes) throw new Error("Snapshot encountered an invalid or oversized file: " + name);
+        if (opened.size !== metadata.size || opened.mtimeMs !== metadata.mtimeMs ||
+            opened.nlink !== metadata.nlink || opened.mode !== metadata.mode) {
+          throw new Error("Snapshot file changed between path inspection and opening: " + name);
+        }
         if (Number.isInteger(opened.nlink) && opened.nlink > 1) { summary.skippedHardlinks += 1; continue; }
         throwIfAborted(signal);
         const bytes = await readHandleBounded(handle, limits.maxFileBytes, name);
         throwIfAborted(signal);
         if (summary.bytes + bytes.length > limits.maxSnapshotBytes) throw new Error("Application snapshot exceeds its total-size limit.");
         const afterRead = await handle.stat();
-        if (afterRead.size !== opened.size || afterRead.mtimeMs !== opened.mtimeMs) throw new Error("Snapshot file changed while being copied: " + name);
+        const afterReadIdentity = await handle.stat({ bigint: true });
+        assertSameFileIdentity(openedIdentity, afterReadIdentity, name);
+        if (afterRead.size !== opened.size || afterRead.mtimeMs !== opened.mtimeMs ||
+            afterRead.ctimeMs !== opened.ctimeMs || afterRead.nlink !== opened.nlink) {
+          throw new Error("Snapshot file changed while being copied: " + name);
+        }
         await fs.writeFile(target, bytes, { flag: "wx", mode: opened.mode & 0o111 ? 0o555 : 0o444 });
         const copiedStat = await fs.stat(target);
         recordFile(path.relative(realRoot, source), bytes, copiedStat.mode);
@@ -714,4 +742,4 @@ class SandboxRunner {
   }
 }
 
-module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence, normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess };
+module.exports = { SandboxRunner, LIMITS, validatePinnedImage, validateLocalDockerEndpoint, validateProposedPath, normalizeInputSequence, normalizeAssertions, evaluateAssertions, createSanitizedSnapshot, applyProposedFiles, buildDockerRunArgs, captureProcess, assertSameFileIdentity };
