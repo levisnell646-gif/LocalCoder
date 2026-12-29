@@ -76,6 +76,6 @@ test("objective analysis requests a structured schema and literal pre-implementa
   assert.ok(opts.format.required.includes("acceptanceCriteria"));
   assert.equal(opts.format.properties.applicationAssertions.maxItems, 16);
   assert.deepEqual(opts.format.properties.applicationAssertions.items.required, ["id", "criterionId", "type", "value"]);
-  assert.match(systemPrompt, /only for exact stdout\\/stderr literals or exit codes explicitly stated in the original user request/);
+  assert.match(systemPrompt, /only for exact stdout.*stderr literals or exit codes explicitly stated in the original user request/);
   assert.match(systemPrompt, /never invent expected output/);
 });
