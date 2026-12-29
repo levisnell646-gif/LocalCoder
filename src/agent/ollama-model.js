@@ -73,6 +73,59 @@ async function readStreamingChatResponse(response, { signal, onChunk, maxBytes =
   }
 }
 
+
+async function readBoundedJsonResponse(response, { signal, maxBytes = 2 * 1024 * 1024 } = {}) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw new Error("Local model response byte limit must be a positive safe integer.");
+  }
+  if (!response.body || typeof response.body.getReader !== "function") {
+    throw new Error("Local model JSON response has no readable body.");
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  const throwIfAborted = () => {
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error ? signal.reason : new Error("Local model response was cancelled.");
+    }
+  };
+
+  try {
+    while (true) {
+      throwIfAborted();
+      const item = await reader.read();
+      if (item.done) break;
+      const bytes = Buffer.from(item.value || []);
+      totalBytes += bytes.length;
+      if (totalBytes > maxBytes) {
+        throw new Error("Local model response exceeded the " + maxBytes + " byte response limit.");
+      }
+      chunks.push(bytes);
+    }
+    throwIfAborted();
+
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, totalBytes));
+    } catch {
+      throw new Error("Local model response contained invalid UTF-8.");
+    }
+
+    let payload;
+    try { payload = JSON.parse(text); }
+    catch { throw new Error("Local model returned malformed JSON."); }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new Error("Local model returned an invalid JSON response object.");
+    }
+    return payload;
+  } catch (error) {
+    await reader.cancel(error).catch(() => {});
+    throw error;
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
 const textArray = { type: "array", items: { type: "string" } };
 const objectiveSchema = {
   type: "object",
@@ -127,7 +180,10 @@ class OllamaModel {
     if (stream === true) {
       return readStreamingChatResponse(response, { signal: requestSignal, onChunk, maxBytes: maxResponseBytes });
     }
-    const payload = await response.json();
+    const payload = await readBoundedJsonResponse(response, { signal: requestSignal, maxBytes: maxResponseBytes });
+    if (payload.error) throw new Error("Local model request failed: " + String(payload.error).slice(0, 500));
+    if (payload.done !== true) throw new Error("Local model response ended without an explicit done:true marker.");
+    if (payload.done_reason === "length") throw new Error("Local model response ended at its output-token limit; the response is incomplete.");
     const content = payload.message?.content;
     if (typeof content !== "string" || !content.trim()) throw new Error("Ollama returned an empty response.");
     return content;
