@@ -178,7 +178,7 @@ test("task state freezes and persists its acceptance oracle across resume", () =
   assert.equal(restored.acceptanceOracle.digest, task.acceptanceOracle.digest);
   assert.ok(Object.isFrozen(restored.acceptanceOracle));
   assert.ok(Object.isFrozen(restored.acceptanceOracle.applicationAssertions));
-  assert.throws(() => { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; }, TypeError);
+  try { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; } catch {}\n  assert.equal(restored.acceptanceOracle.applicationAssertions[0].value, "READY");
   assert.throws(() => { restored.acceptanceOracle.applicationAssertions[0].value = "MUTATED"; }, TypeError);
 
   const corrupted = { ...snapshot, acceptanceOracle: { ...snapshot.acceptanceOracle, digest: "0".repeat(64) } };
