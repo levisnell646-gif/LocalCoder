@@ -50,7 +50,9 @@ test("LocalAI uses the shared Ollama-compatible chat and structured-format contr
   const requests = [];
   global.fetch = async (url, options) => {
     requests.push({ url: String(url), options });
-    return { ok: true, json: async () => ({ message: { content: "{\"ok\":true}" } }) };
+    return new Response(JSON.stringify({
+      done: true, done_reason: "stop", message: { content: "{\\\"ok\\\":true}" }
+    }));
   };
   try {
     const model = createModelProvider({ provider: "localai", model: "qwen3:4b" });
