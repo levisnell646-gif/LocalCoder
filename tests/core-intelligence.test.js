@@ -39,6 +39,79 @@ test("objective establishment requires unique criteria and verification methods"
   assert.equal(established.acceptanceCriteria.length, 2);
 });
 
+test("objective analysis only freezes application literals present in the original request", () => {
+  const draft = createObjectiveDraft('Build an app that prints "READY" to stdout.');
+  const objective = establishObjective(draft, {
+    canonicalObjective: draft.originalRequest,
+    requirements: ["Build an app"],
+    constraints: [],
+    exclusions: [],
+    ambiguities: [],
+    acceptanceCriteria: [{
+      id: "AC-1", description: "The app prints READY", verification: "Run the app and capture stdout."
+    }],
+    applicationAssertions: [{
+      id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "READY"
+    }]
+  });
+  assert.deepEqual(objective.applicationAssertions, [{
+    id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "READY"
+  }]);
+});
+
+test("objective analysis rejects invented output literals and unknown criterion bindings", () => {
+  const draft = createObjectiveDraft("Build a small app.");
+  const base = {
+    canonicalObjective: draft.originalRequest,
+    requirements: ["Build a small app"],
+    constraints: [], exclusions: [], ambiguities: [],
+    acceptanceCriteria: [{
+      id: "AC-1", description: "The app behaves correctly", verification: "Run the app."
+    }]
+  };
+  assert.throws(() => establishObjective(draft, {
+    ...base, applicationAssertions: [{
+      id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "invented-output"
+    }]
+  }), /explicitly present in the original user request/);
+  assert.throws(() => establishObjective(draft, {
+    ...base, applicationAssertions: [{
+      id: "APP-1", criterionId: "AC-404", type: "stdout_contains", value: "app"
+    }]
+  }), /Invalid pre-implementation application assertion/);
+  assert.throws(() => establishObjective(draft, {
+    ...base, applicationAssertions: [
+      { id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "app" },
+      { id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "app" }
+    ]
+  }), /Invalid pre-implementation application assertion/);
+});
+
+test("task state freezes and persists its acceptance oracle across resume", () => {
+  const objective = {
+    originalRequest: 'Build a CLI that prints "READY".',
+    canonicalObjective: 'Build a CLI that prints "READY".',
+    acceptanceCriteria: [{
+      id: "AC-1", description: "Print READY", verification: "Capture stdout."
+    }],
+    applicationAssertions: [{
+      id: "APP-1", criterionId: "AC-1", type: "stdout_contains", value: "READY"
+    }]
+  };
+  const task = new TaskState(objective);
+  assert.ok(Object.isFrozen(task.acceptanceOracle));
+  assert.ok(Object.isFrozen(task.acceptanceOracle.criteria));
+  assert.ok(Object.isFrozen(task.acceptanceOracle.applicationAssertions));
+  const snapshot = task.snapshot();
+  assert.equal(snapshot.acceptanceOracle.digest, task.acceptanceOracle.digest);
+  snapshot.status = "failed";
+  snapshot.conversation = [{ role: "user", content: "resume" }];
+  const restored = TaskState.restore(snapshot);
+  assert.equal(restored.acceptanceOracle.digest, task.acceptanceOracle.digest);
+  const corrupted = { ...snapshot, acceptanceOracle: { ...snapshot.acceptanceOracle, digest: "0".repeat(64) } };
+  assert.throws(() => TaskState.restore(corrupted), /does not match its original objective/);
+});
+
 test("planner validates dependencies and rejects cycles", () => {
   const task = objective();
   const plan = createInitialPlan(task);
