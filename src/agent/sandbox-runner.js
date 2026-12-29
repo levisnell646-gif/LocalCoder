@@ -77,6 +77,8 @@ const ASSERTION_TYPES = new Set(["exit_code", "stdout_equals", "stdout_contains"
 function normalizeAssertions(assertions, limits = LIMITS) {
   if (assertions === undefined) return [];
   if (!Array.isArray(assertions) || assertions.length > 16) throw new Error("assertions must be an array containing no more than 16 checks.");
+  const expectedExitCodes = new Set(assertions.filter(item => item?.type === "exit_code").map(item => item.value));
+  if (expectedExitCodes.size > 1) throw new Error("Application assertions cannot require contradictory exit codes.");
   let totalBytes = 0;
   return assertions.map((assertion, index) => {
     if (!assertion || typeof assertion !== "object" || Array.isArray(assertion) || !ASSERTION_TYPES.has(assertion.type)) {
@@ -88,6 +90,9 @@ function normalizeAssertions(assertions, limits = LIMITS) {
     }
     if (typeof assertion.value !== "string" || assertion.value.includes("\0") || Buffer.byteLength(assertion.value, "utf8") > 8192) {
       throw new Error("A text assertion must contain a NUL-free string of no more than 8 KB.");
+    if (assertion.type.endsWith("_contains") && assertion.value.length === 0) {
+      throw new Error("A contains assertion must specify a non-empty expected string.");
+    }
     }
     totalBytes += Buffer.byteLength(assertion.value, "utf8");
     if (totalBytes > 16384) throw new Error("Application assertions exceed the 16 KB combined text limit.");
@@ -108,14 +113,33 @@ function evaluateAssertions(assertions, result) {
     }
     return { type: assertion.type, expected: assertion.value, passed, actualPreview };
   });
+  const expectedExit = assertions.find(item => item.type === "exit_code");
+  const expectedExitCode = expectedExit ? expectedExit.value : 0;
   const completeOutput = !result.stdoutTruncated && !result.stderrTruncated;
-  const acceptanceVerified = assertions.length > 0 && completeOutput && checks.every(item => item.passed);
-  return {
-    assertionResults: checks, acceptanceVerified,
-    reason: assertions.length === 0 ? "No expected-behavior assertions were supplied; process exit status alone is not application acceptance." :
-      !completeOutput ? "Captured output was truncated, so expected-behavior assertions cannot be accepted." :
-      checks.some(item => !item.passed) ? "One or more expected-behavior assertions failed." : null
-  };
+  const processSucceeded = Number.isInteger(result.exitCode) &&
+    result.exitCode === expectedExitCode && !result.timedOut && !result.cancelled &&
+    !result.signal && completeOutput;
+  const behaviorAssertions = assertions.filter(item => item.type !== "exit_code");
+  const acceptanceVerified = assertions.length > 0 && behaviorAssertions.length > 0 &&
+    processSucceeded && checks.every(item => item.passed);
+  const reason = assertions.length === 0
+    ? "No expected-behavior assertions were supplied; process exit status alone is not application acceptance."
+    : !processSucceeded && result.timedOut
+      ? "The application scenario timed out; matching partial output is not a completed behavior pass."
+      : !processSucceeded && result.cancelled
+        ? "The application scenario was cancelled; matching partial output is not a completed behavior pass."
+        : !processSucceeded && result.signal
+          ? "The application process terminated by signal; expected output is not a completed behavior pass."
+          : !processSucceeded && !completeOutput
+            ? "Captured output was truncated, so expected-behavior assertions cannot be accepted."
+            : !processSucceeded
+              ? "The application process did not complete with its expected exit code."
+              : behaviorAssertions.length === 0
+                ? "Exit-code assertions alone do not verify application behavior."
+                : checks.some(item => !item.passed)
+                  ? "One or more expected-behavior assertions failed."
+                  : null;
+  return { assertionResults: checks, processSucceeded, acceptanceVerified, reason };
 }
 function isInside(root, candidate) {
   const relative = path.relative(root, candidate);
@@ -608,9 +632,7 @@ class SandboxRunner {
       const started = Date.now();
       const run = await this.runContainer({ dockerArgs, containerName, cidfile, inputs, timeoutMs, signal });
       const behavioral = evaluateAssertions(assertions, run);
-      const expectedExit = assertions.find(item => item.type === "exit_code");
-      const processSucceeded = run.exitCode === (expectedExit ? expectedExit.value : 0) &&
-        !run.timedOut && !run.cancelled && !run.stdoutTruncated && !run.stderrTruncated;
+      const processSucceeded = behavioral.processSucceeded;
       return {
         command: [program, ...args], containerId: run.containerId,
         exitCode: run.exitCode,
