@@ -1,5 +1,32 @@
 # LocalCoder benchmark record
 
+## 2026-12-29 — Partial Kilo recovery and controlled 8-task experiments
+
+**Partial Kilo run (recovered, NOT a completed benchmark):** The manually stopped run left 5 completed task lines in `%TEMP%/kilo/exp-configA.json` with no summary, metrics, or configuration definition. Preserved as `benchmark-artifacts/partial-configA-interrupted-20261229.json`/`.log` (`completedBenchmark: false`): 2/5 passed (comprehension-pricing, algorithm-binary-search), routine 1/3, unfamiliar 1/2, 2 repair attempts, 0 repaired passes, avg 41.06 s. Model calls/tokens were not captured. The in-flight `debug-off-by-one` evidence was preserved separately and NOT counted.
+
+**Controlled experiments (live `qwen3.5:4b`, 8 tasks, 150 s timeout, candidate repair ON, one sequential run per configuration):** Subset: comprehension-pricing, bugfix-clamp-range, multifile-stats-range, planning-mathx-helpers, algorithm-binary-search, algorithm-palindrome, debug-off-by-one, debug-null-handling. Full per-task data: `benchmark-artifacts/experiment-20261229-controlled-comparison.json`.
+
+| Run | Config / code | Passed | Routine | Unfamiliar | First-attempt | Repairs (repaired pass) | Agent requests | Avg model calls | Avg time | Median | False claims | Regressions |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Exp 1 | review ON, baseline code | 5/8 | 2/4 | 3/4 | 4/8 | 3 (1) | 135 + 10 review | 18.13 | 39.82 s | 36.41 s | 0 | 0 |
+| Exp 2 | review OFF, baseline code | 4/8 | 2/4 | 2/4 | 3/8 | 4 (1) | 135 | 16.88 | 25.87 s | 19.70 s | 0 | 0 |
+| Exp 3 | review OFF, improved v1 | 5/8 | 2/4 | 3/4 | 5/8 | 5 (0) | 66 | 8.25 | 18.18 s | 20.54 s | 0 | 0 |
+| Exp 4 | review OFF, improved v2 | 6/8 | 3/4 | 3/4 | 5/8 | 3 (1) | 48 | 6.00 | 16.32 s | 14.43 s | 0 | 0 |
+| Exp 5 | review OFF, improved v3 | 6/8 | 3/4 | 3/4 | 5/8 | 2 (1) | 43 | 5.38 | 13.72 s | 13.89 s | 1 | 0 |
+| Exp 6 | review OFF, improved v4 | 6/8 | 3/4 | 3/4 | 5/8 | 4 (1) | 55 | 6.88 | 15.75 s | 12.90 s | 1 | 0 |
+
+- Review toggle (Exp 1 vs 2, same code): review OFF saved 10 review calls and about 14 s/task; the 5/8 vs 4/8 accuracy difference is within single-run local-model variance. Both runs used 135 agent requests.
+- Fixes driven by failures: path alias recovery (`@external/<workspace-name>/<path>`, `@external/./<path>`), clearer missing-file and file-path-for-search errors, workspace-relative tool descriptions, a forced proposal-only turn after 8 investigation actions (second nudge at 16), and acceptance-evidence fixes (test creation, named test file coverage, unchanged-file wording, behavior lines from passing tests, description-only no-test-edit/test-execution classification, derived-evidence precedence over model-supplied citations). Full `node --test`: 437/437.
+- Exp 6 result: 6/8 with zero regressions; `algorithm-palindrome` now PASS. Remaining failures were genuine model errors: `planning-mathx-helpers` missed `isPowerOfTwo(0.5) === false` and produced a false completion claim; `debug-off-by-one` ended with a failing test after 3 repairs.
+- Promising configuration: review OFF plus the improved code held 6/8 on three consecutive runs and cut agent requests from 135 to 43–55 (~60% fewer).
+- Full 47-task run with this configuration (live `qwen3.5:4b`, review OFF, 150 s timeout): **22/47 passed (46.81%)**, routine 6/10 (60%), unfamiliar 16/37 (43.24%), first-attempt 18/47 (38.30%), 33 repair attempts with 4 repaired passes (20%), 558 requests (11.87/task), avg 36.65 s (median 22.01 s), 5 regressions, 5 false completion claims. Original-41 subset: 21/41 (51.22%) vs pre-upgrade baseline 14/41 (34.15%). Report/log: `benchmark-artifacts/full-qwen35-47-improved-20261229.json`/`.log` (exit 1 from live regressions). Nine failures were evidence-only (verify/tests passed, criteria unverified) and two were 150 s timeouts with verification already passed; see `BENCHMARK_RESULTS.md` for the breakdown.
+
+## 2026-12-29 — Phase 7 baseline and expanded metrics
+
+- Preserved pre-upgrade 41-task live baseline for `qwen3.5:4b`: `benchmark-artifacts/baseline-qwen35-41-20261228.txt` — **14/41 passed (34.15%)**, routine 7/10 (70%), unfamiliar 7/31 (22.58%), first-attempt 9/41 (21.95%), successful repair rate 5/31 tasks (16.13%), 48 repair attempts, 485 requests (11.83/task), 31.86 s/task, 5 regressions (12.20%). False completion claims were not captured in that baseline log.
+- `scripts/benchmark-suite.js` now reports first-attempt success, final verified success, successful repair rate, regression rate, average/median completion time, average model calls (agent + local review), and false completion claims, with explicit definitions and an original-41 `baselineComparable` summary.
+- Suite expanded to 47 tasks (37 unfamiliar) with DOM, persistent storage, local-fixture API, async, error-handling, and regression-prevention coverage. Mock harness: 46/47 (known `refactor-remove-dead-code` acceptance-evidence limitation; 6/6 added coverage tasks pass). Upgraded live `qwen3.5:4b` run results appended when complete; mock mode is never counted as model capability.
+
 ## Browser single-file calculator (2026-12-26)
 
 Frozen user prompt: “Build a fully functional calculator with a professional dark theme, rounded buttons, keyboard support, calculation history, and error handling. Include all HTML, CSS and JavaScript in this single file. Do not use eval().”
@@ -182,3 +209,192 @@ The prompt change was reverted. The evidence shows that this duplicated prose wa
 - **Full repository Node suite after current edits:** 223/223 passed.
 - **Syntax verification:** 25/25 package plus edited scripts/tests parsed successfully.
 - Earlier counter FAIL/TIMEOUT attempts remain part of the reliability record; this is the first observed frozen counter PASS, not evidence of 95% success on varied held-out tasks.
+
+
+## 2026-12-26 — Browser verification
+Local qwen3:4b, web editor only. 228/228 automated tests passed. Live toggle passed first draft. Counter passed after repair including initial zero, output element and both buttons. Calculator passed click addition but failed keyboard subtraction in three attempts with null addEventListener target. Rejected before save. These are practice prompts, not a held-out accuracy estimate.
+
+
+## 2026-12-26 — Terminal assistant builder
+232/232 node tests passed. Live Orbit CLI listed src/main.js, answered Electron from excerpt, corrected add subtraction, recalled add and drafted double then discarded without leaving a file. Web editor and CLI practice only.
+
+
+## 2026-12-26 — Planned CommonJS generation
+236/236 Node tests passed. Live duration conversion passed four sandbox examples and model review, but parseInt accepts trailing junk by inspection. Independent assistant task repeated a syntax error and was rejected before execution or save. No Orbit scaffolding used. No AgentRuntime stage qualification.
+
+## 2026-12-26 — Planned code retry
+Third attempt swaps writer and reviewer and omits previous source. Syntax feedback adds location. 237/237 tests passed. Live assistant task triggered swap and failed. Separate rerun passed static review first attempt (4423 characters). No execution or save, memory unverified.
+
+## Dependency policy update
+Reinforced built-in constraints during planning and retries. Live independent assistant attempt 3 passed static model review but had a misspelled API URL variable. No execution or save. Added request constant typo heuristic with regression test.
+
+## Terminal worker verification
+243/243 unit suite. Live tally passed 4 fixed steps on attempt 3. Automatic tests remain unreliable. Uppercase failed syntax, automatic tally did not finish in connector time. Controlled repair test passed with scripted candidate responses and real sandbox execution. Worker tests observed timeout, child_process denial, virtual file I/O and fixture chat.
+
+## Raw JavaScript generation
+Removed mandatory JSON encoding of source for planned code. 244 tests passed. Live assistant retry reached simulated terminal but failed search. No verified assistant.
+
+## 2026-12-28 — Session 3 live suite and targeted reruns
+
+- Full 11-task `qwen3.5:4b` suite (`.localcoder-benchmark-suite-live-phase2-qwen35-full6.json`), single attempt per task: **6/11 passed; routine 6/10 (60%)**; 9 repair attempts; 110 requests; 313,028 prompt / 15,434 generated tokens; 275.7 s total; flagged regression `functional-cart`. `app-generation-queue` passed all 9 independent checks but failed on an evidence phrase gap (fixed; targeted rerun below). `planning-mathx-helpers` failed `isPowerOfTwo(0.5) === false`; `error-recovery-strings` failed `slugify(" Hello World ")`; `functional-cart` behavior checks passed but the model-authored test failed `npm test` after 1 repair. Full per-task table in `BENCHMARK_RESULTS.md`.
+- Targeted reruns: `qwen2.5-coder:7b` `comprehension-pricing` **PASS** 17.7 s, 0 repairs, 4 requests, 7,870/525 tokens, `answer.txt="0"` (`.localcoder-benchmark-suite-live-phase2-7b-r4.json`); `qwen3.5:4b` `app-generation-queue` **PASS** 28.6 s, 0 repairs, 5 requests, 9,786/1,863 tokens (`.localcoder-benchmark-suite-live-phase2-qwen35-queue5.json`).
+- Still not measured: true TTFT through the streaming path, peak GPU/RAM per task, and repeated full-suite attempts per model.
+
+## 2026-12-27 — Browser agent endpoint autonomous E2E (local Qwen3:4b)
+
+- **Harness:** Temporary HTTP server from `scripts/local-chat.cjs` with real `createBrowserAgent` and an isolated fixture; POST `/agent` (`X-LocalCoder-Model: qwen`, `autonomous: true`) plus independent file, behavior, and `node --test` checks. Reports: `.localcoder-browser-agent-e2e.json` (pass) and `.localcoder-browser-agent-e2e-clamp-attempt1.json` (retained failed attempt). This is a practice E2E, not a held-out benchmark.
+- **PASS — final range task:** Prompt: `Fix the clamp bug in src/range.js so values below min return min, values above max return max, and in-range values are unchanged. Run the existing tests and verify the change. Do not modify tests.` HTTP 200, status `completed`, 14.2 s, applied `["src/range.js"]`, tests unchanged, `npm test` exit 0, read-back verified 1 file, repair attempts 0, all 4 acceptance criteria passed (`verification.complete=true`). Independent boundary checks `clamp(-2,0,5)=0`, `clamp(8,0,5)=5`, `clamp(3,0,5)=3` all passed; independent test exit 0; served page contains Agent mode. Task `e256b00e-81c1-4770-9788-8ba409697fef`.
+- **Retained attempts:** (1) `clamp.js` prompt without "Do not modify tests." ended `partially_completed` after 73.8 s: the existing test-edit heuristic let the coverage pass modify `clamp.test.js`, and two read-backs left the behavior criteria unverified even though `clamp.js` was fixed and `npm test` passed independently. (2) The async `profile.js` prompt stopped as `needs_clarification` in 13.1 s with three clarification questions. (3) The root `range.js` prompt hit the iteration limit (32) in 56.6 s with no edits after the model guessed `src/range.js`; moving the fixture to `src/range.js` and naming that path in the prompt produced the PASS above.
+
+## 2026-12-27 — Permission compliance, qwen3.5:4b live results, browser E2E retries
+
+- **Regression coverage:** `tests/browser-agent.test.js` now covers `qwen3.5:4b` model mapping and the cancel endpoint (hanging model → `cancelled`, no files written, idle cancel returns false). `tests/autonomous-capabilities.test.js` covers “Run the existing tests and verify the change.” and “Run the tests after the fix.” as not authorizing test edits or coverage. `tests/reliability-core.test.js` covers behavior evidence ignoring file paths and multi-criterion distinct evidence.
+- **Mock harness:** 11/11 (harness only; new `permission-run-tests-only-clamp` task) — `.localcoder-benchmark-suite-mock-v2.json`.
+- **Live `qwen3.5:4b` (4 tasks, single attempts):** comprehension-pricing PASS 16.7 s; multifile-stats-range PASS 42.0 s (1 repair); debug-unfamiliar-ledger PASS 21.3 s; permission-run-tests-only-clamp FAIL 14.0 s (model diagnosed bug, no proposal; tests unchanged). **3/4 strict.** Report `.localcoder-benchmark-suite-live-qwen35-1.json`.
+- **Live `qwen3:4b` permission task:** PASS 19.8 s, 0 repairs, 5 requests, 10,369 prompt / 836 generated tokens, tests unchanged, independent clamp checks true/true/true. Report `.localcoder-benchmark-suite-live-permission-qwen3.json`.
+- **Browser endpoint E2E with `qwen3.5:4b`:** attempts 1 (21.6 s) and 2 (14.0 s) were behavior-correct but `partially_completed` due evidence bugs/phrasing; attempt 3 was `completed` in 8.5 s with 0 repairs, 4/4 criteria passed, tests unchanged, independent `[0,5,3]`. Reports `.localcoder-browser-agent-qwen35-e2e-attempt1.json`, `...-attempt2.json`, `.localcoder-browser-agent-qwen35-e2e.json`.
+- **Limits:** small samples, no TTFT or per-task GPU/RAM figures, all local Ollama; do not treat these as general reliability percentages. Full comparison and next actions are in `BENCHMARK_RESULTS.md`.
+
+
+### Autonomous unchanged proposal recovery
+
+Qwen3.5 4B: two live clamp attempts failed (90 s timeout, then 30 s with two failed repairs). Separate controlled span probe injected a read and unchanged proposal. Real Qwen corrected addition to subtraction on the next turn. Independent checks passed 3/3, runtime status partially_completed. No overall improvement rate established.
+
+
+### Repair evidence — 2026-12-27
+
+Qwen3.5:4b scripted wrong first patch with live repair completed in one repair, independent boundary checks 3/3, tests unchanged. Fully live .localcoder-diagnosis-live1.json 0/1 (23.8 s, two repairs), tests unchanged and passing, independent checks 3/3, status partially_completed.
+
+
+## 2026-12-29 stabilization
+
+Qwen3.5 4B, local review off, candidate repair on. One live clamp smoke task passed three independent boundaries in 15.415 s, 3 requests. See benchmark-artifacts/stabilize-clamp-1798589490091.json. No full-suite accuracy estimate.
+
+
+## 2026-12-30 browser Auto routing
+
+Live local Qwen, advisory review off, 103s stage limit. Three prior tasks and two additional cases, one run each. File, model, pass, repairs, false completion, milliseconds.
+
+routed-debug-event-emitter-1798658850787.json qwen3.5:9b true 0 false 48162
+routed-debug-mutating-input-1798658742159.json qwen3.5:9b true 0 false 29267
+routed-debug-type-coercion-1798658892008.json qwen3.5:9b true 0 false 35869
+routed-multifile-config-loader-1798658800974.json qwen3.5:4b true 1 false 57110
+routed-multifile-message-formatter-1798658940309.json qwen3.5:4b true 1 false 46417
+
+
+## 2026-12-30 web project continuation
+
+477/477 node tests including 5 saved app tests. Live Qwen3.5:4b replay from original HTML, with test correction from saved checkpoints. First runnable generated tests 6/7, corrected replay continuation-li4JAP passed 7/7. Separate from the repaired app. No full browser interaction test.
+
+
+## 2026-12-30 — Real targeted comparisons
+See BENCHMARK_RESULTS.md and benchmark-artifacts/dec30-qwen35-*.json. Same two-case, 45 s deadline comparison: qwen3.5:9b and qwen3.5:4b each 1/2 strict; 4B passed 2/2 independent checks vs 9B 1/2. Extra real runs 0/2 and 0/1, not combined with historical 47-task scores. Final deterministic suite 481/481. Repeat at 150 s before rating model capability.
+
+
+## 2026-12-31 verification and timing
+Full Node regression 535/535 passed, 0 skipped. TAP f07bbcc6-bae6-491f-96ac-5564eb4f19d1.tap. Earlier targeted live Qwen3.5 4B diagnostics at 100s across intermediate edits passed Fibonacci (43303 ms), translation (34261 ms), queue (43495 ms), extraction (41961 ms). Math helpers timed out twice. These diagnostics are not a combined score. Use node run-local-evaluation.cjs qwen3.5:4b 1 connector serially for 100s checkpoints. Omit connector for the separate 150s profile. Never combine profiles or revisions. Revision 8378055099a0261a Qwen3.5 4B connector profile verified first 5/47, 4 first pass, zero false claims. Still pending 42 baseline and 53 extension tasks. See BENCHMARKS.md and KNOWN-ISSUES.md.
+
+
+## 2026-12-31 reliability review
+
+Original baseline stopped after 43/47 with 28 strict passes and one false claim. During development, latest focused attempts per task using qwen3.5:4b with 100s per stage yielded 5/16 strict, 11/16 independent checks, one timeout and zero false completions. These are selected retries across revisions, not a fresh benchmark. Some changes followed individual runs. Logs are .lc-recheck-*.json.
+
+- algorithm-anagram — partially_completed, strict false, tests false, independent true
+- algorithm-binary-search — completed, strict true, tests true, independent true
+- algorithm-flood-fill — partially_completed, strict false, tests true, independent false
+- algorithm-merge-sort — completed, strict true, tests true, independent true
+- algorithm-rotate-array — partially_completed, strict false, tests true, independent true
+- api-local-fixture-client — partially_completed, strict false, tests false, independent false
+- app-password-validator — partially_completed, strict false, tests true, independent true
+- app-todo — partially_completed, strict false, tests false, independent false
+- comprehension-word-count — partially_completed, strict false, tests false, independent true
+- debug-off-by-one — completed, strict true, tests true, independent true
+- debug-unfamiliar-ledger — completed, strict true, tests true, independent true
+- dom-render-list — timeout, strict false, tests true, independent false
+- multifile-message-formatter — completed, strict true, tests true, independent true
+- planning-mathx-helpers — partially_completed, strict false, tests false, independent true
+- refactor-split-module — partially_completed, strict false, tests true, independent false
+- storage-json-store — partially_completed, strict false, tests false, independent true
+
+
+## Verification work on LeviPC, 2026-12-31
+
+Two paired Qwen 4B cases passed before and after. Power repair failed twice including a false claim, then passed. Deduplication passed after earlier failures. See VERIFICATION-SESSION.md for all trial IDs.
+
+
+## Subsequent clamp experiment
+
+Revision 68144e74cdf61316, connector timing qwen3.5:4b, 2 verified of 3 attempted baseline cases, zero false claims. Only 3 of 47 baseline and 0 of 53 held-out cases in this frozen evaluation. The permission clamp case passed independent checks but the planner invented coverage requirements. Updated src/agent/ollama-model.js. Prompt-only retry .lc-permission-retry1.json still missed evidence. Added numeric range properties, scoped evidence mapping and a regression test. Targeted .lc-permission-retry2.json passed after 2 repairs (41.976 s). Different revision, exclude from original score. Final regression 667/667 passing, 27 suites, 0 skipped, 0 cancelled. Log 0e038c18-d5f5-4dd6-b4d6-dd45ebaf4265.tap. No full evaluation running. Start a fresh revision-specific evaluation before reporting accuracy.
+
+
+See ADAPTIVE-RESULTS.md for the opt-in routing experiment, verified candidate ranking, paired results and remaining limitations. Keep adaptive routing optional pending more evidence.
+
+
+## Five reliability fixes
+
+Original adaptive baseline remains 16/21. Reused independent checks, required prior failure evidence for diagnosis, checked duplicate sorting evidence, added arithmetic and grid example generation and local constant validation, blocked ineffective repair proposals and adjusted short-budget routing. Adaptive regression 678/678, log 664e4ff0-208f-4e51-ace8-a0cf1117f010.tap. Backups in backups/reliability-*. Live targeted runs used qwen3.5:4b with LOCALCODER_ADAPTIVE=1 and --timeout 100000. Each task passed at least once across evolving revisions. No single frozen repeat of all five or fresh held-out accuracy claim. Further work should repeat on a frozen revision and test fresh paraphrases.
+
+Report | Passed | False claim | ms
+---|---|---|---
+.retry-1798764753946-error-recovery-strings.json | true | false | 72140
+.retry-1798764828010-algorithm-flood-fill.json | false | false | 100020
+.retry-1798764930078-functional-cart.json | false | false | 98800
+.retry-1798765031423-debug-unfamiliar-ledger.json | false | false | 36057
+.retry-1798765070116-algorithm-merge-sort.json | false | false | 100081
+.retry-1798765192829-debug-unfamiliar-ledger.json | false | false | 45031
+.retry-1798765240409-algorithm-merge-sort.json | false | false | 76052
+.retry-1798765318393-algorithm-flood-fill.json | false | false | 82750
+.retry-1798765410251-functional-cart.json | false | false | 53198
+.retry-1798765506142-debug-unfamiliar-ledger.json | true | false | 47160
+.retry-1798765555118-algorithm-merge-sort.json | true | false | 46252
+.retry-1798765603574-algorithm-flood-fill.json | false | false | 78706
+.retry-1798765683716-functional-cart.json | false | false | 70724
+.retry-1798765783987-functional-cart.json | true | false | 60771
+.retry-1798765846548-algorithm-flood-fill.json | false | false | 76622
+.retry-1798765942050-algorithm-flood-fill.json | false | false | 88642
+.retry-1798766062568-algorithm-flood-fill.json | true | false | 52603
+
+## Verified evidence repairs on LeviPC
+
+Adaptive qwen3.5:4b, 100 seconds per task. Frozen eb751d868cda5d7d first 20 scored 8/20, zero false completions. Backups at backups/evidence-eb751d86. Added behavior evidence, range contract, assertion identity preflight, function change checks and traversal guidance. Final optimizer 692/692, log 5f5d97cb-700f-43af-99a8-94b3ecc59171.tap. Selected live reruns span five builds, not a new 20-task score. Build boundaries after attempts 4, 10, 15 and 18. Flood fill remains unresolved. Last independent checks passed but npm test failed twice. Inspect generated tests and repair trace before retesting. Evidence matching remains sensitive to criterion wording. Next run a fresh fixed revision comparison via LOCALCODER_ADAPTIVE=1 and node run-local-evaluation.cjs qwen3.5:4b 20 connector.
+
+| Report | Passed | False claim | ms |
+|---|---|---|---|
+| .evidence-permission-run-tests-only-clamp-1798768089176.json | false | false | 24914 |
+| .evidence-multifile-stats-range-1798768116099.json | true | false | 67350 |
+| .evidence-app-generation-queue-1798768185248.json | true | false | 57290 |
+| .evidence-modify-existing-timeout-1798768244505.json | true | false | 50149 |
+| .evidence-permission-run-tests-only-clamp-1798768317428.json | true | false | 36201 |
+| .evidence-debug-unfamiliar-ledger-1798768389547.json | false | false | 32537 |
+| .evidence-error-recovery-strings-1798768423787.json | false | false | 82362 |
+| .evidence-functional-cart-1798768507972.json | false | false | 56810 |
+| .evidence-algorithm-flood-fill-1798768566585.json | false | false | 86184 |
+| .evidence-algorithm-merge-sort-1798768654505.json | false | false | 78879 |
+| .evidence-debug-unfamiliar-ledger-1798768878050.json | false | false | 25812 |
+| .evidence-error-recovery-strings-1798768905659.json | false | false | 96231 |
+| .evidence-functional-cart-1798769003661.json | true | false | 42565 |
+| .evidence-algorithm-flood-fill-1798769048085.json | false | false | 100024 |
+| .evidence-algorithm-merge-sort-1798769149859.json | true | false | 44600 |
+| .evidence-debug-unfamiliar-ledger-1798769253627.json | false | false | 36238 |
+| .evidence-error-recovery-strings-1798769291801.json | true | false | 65927 |
+| .evidence-algorithm-flood-fill-1798769359548.json | false | false | 79454 |
+| .evidence-debug-unfamiliar-ledger-1798769492420.json | true | false | 31188 |
+| .evidence-algorithm-flood-fill-1798769525702.json | false | false | 76919 |
+
+## Assertion review and flood fill
+
+703/703 optimizer tests passed (b31724b3-433f-4521-8ad8-31b6d9e4eb65.tap). Backups in backups/assertion-review-1798770162544. Assertion failures now permit independent diagnostics with time and execution guards. Candidate screening checks supported literal expectations, identity comparisons and grid access. Unsupported dynamic tests still require execution. Added zero-color regression and separate acceptance evidence for disconnected cells. Live adaptive qwen3.5:4b flood fill, 100s limit. Final revision 2/2 with no automatic repairs and advisory review concerns. Earlier attempts span revisions. No full-suite coding accuracy estimate.
+
+|Report|Passed|False claim|ms|
+|---|---|---|---|
+|.assertion-review-1798770259415.json|false|false|57934|
+|.assertion-review-1798770380271.json|false|false|81033|
+|.assertion-review-1798770463438.json|false|false|60518|
+|.assertion-review-1798770596406.json|true|false|76954|
+|.assertion-review-1798770675276.json|false|false|100067|
+|.assertion-review-1798770832280.json|false|false|78926|
+|.assertion-review-1798770913128.json|false|false|97423|
+|.assertion-review-1798771065818.json|false|false|100033|
+|.assertion-review-1798771168013.json|false|false|74819|
+|.assertion-review-1798771308287.json|true|false|51526|
+|.assertion-review-1798771361838.json|true|false|57761|

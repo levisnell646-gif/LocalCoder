@@ -2,6 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { RecoveryStore } = require("../permissions/recovery-store");
+const { parseModelJson } = require("./response-parser");
 
 const MAX_CONTEXT_FILES = 16;
 const MAX_FILE_BYTES = 40_000;
@@ -132,15 +133,9 @@ async function collectWorkspaceContext(root, request = "") {
 }
 
 function extractJson(text) {
-  if (typeof text !== "string") throw new Error("The model returned no text.");
-  const cleaned = text.trim().replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
-  try { return JSON.parse(cleaned); } catch {}
-  const first = cleaned.indexOf("{");
-  const last = cleaned.lastIndexOf("}");
-  if (first >= 0 && last > first) {
-    try { return JSON.parse(cleaned.slice(first, last + 1)); } catch {}
-  }
-  throw new Error("The model did not return valid JSON. Ask it again with a more specific request.");
+  // Delegates to a conservative repair parser that still fails closed on
+  // genuinely malformed JSON (see response-parser.js).
+  return parseModelJson(text);
 }
 
 function validateProposal(raw, fallbackSummary = "Proposed workspace changes") {
@@ -197,7 +192,7 @@ class AgentEngine {
       body: JSON.stringify({
         model, stream: false, format: "json",
         messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.1 }
+        ...(model === "gpt-oss:20b" ? {think:"low"} : {}), options: { temperature: 0.1, ...(model === "gpt-oss:20b" ? {num_ctx:8192} : {}) }
       }),
       signal: AbortSignal.timeout(180000)
     });

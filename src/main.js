@@ -40,7 +40,8 @@ async function runAgentWithProgress(runtime, operation) {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("agent:progress", {
         type: event.type, taskId: taskId || null, status: event.task?.status || null,
-        tool: event.tool || null, iteration: event.iteration || null
+        tool: event.tool || null, iteration: event.iteration || null,
+        planSummary: event.planSummary?.text || null
       });
     }
   };
@@ -259,7 +260,7 @@ ipcMain.handle("ollama:chat", async (_event, payload) => {
   if (!payload || typeof payload.model !== "string" || typeof payload.message !== "string") throw new Error("A model and message are required.");
   const response = await fetch("http://127.0.0.1:11434/api/chat", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: payload.model, stream: false, messages: [{ role: "user", content: payload.message }] }),
+    body: JSON.stringify({ model: payload.model, stream: false, ...(payload.model === "gpt-oss:20b" ? {think:"low", options:{num_ctx:8192}} : {}), messages: [{ role: "user", content: payload.message }] }),
     signal: AbortSignal.timeout(120000)
   });
   if (!response.ok) throw new Error("Ollama request failed: " + response.status);
@@ -306,11 +307,14 @@ ipcMain.handle("agent:run", async (_event, payload) => {
   if (!payload || typeof payload.model !== "string" || typeof payload.request !== "string") throw new Error("A local model and task request are required.");
   const runtime = new AgentRuntime({
     root: workspaceRoot, model: payload.model,
+    modelAdapter: payload.localPair === true ? require("./agent/local-pair").createPair() : undefined,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
     allowTests: payload.autonomous === true || payload.allowTests === true,
     autonomous: payload.autonomous === true, memoryDirectory: path.join(userDataDirectory, "project-memory"), proposalEngine: agentEngine,
     authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list(),
-    commandApprovalProvider: approveAgentCommand
+    commandApprovalProvider: approveAgentCommand,
+    localReview: process.env.LOCALCODER_LOCAL_REVIEW !== "0",
+    localReviewHardReasoning: process.env.LOCALCODER_REVIEW_HARD_REASONING === "1"
   });
   return runAgentWithProgress(runtime, options => runtime.run(payload.request, options));
 });
@@ -320,11 +324,14 @@ ipcMain.handle("agent:resume", async (_event, payload) => {
   if (!payload || typeof payload.model !== "string" || typeof payload.taskId !== "string") throw new Error("A model and saved task ID are required.");
   const runtime = new AgentRuntime({
     root: workspaceRoot, model: payload.model,
+    modelAdapter: payload.localPair === true ? require("./agent/local-pair").createPair() : undefined,
     taskDirectory: path.join(app.getPath("userData"), "tasks"),
     allowTests: payload.autonomous === true || payload.allowTests === true,
     autonomous: payload.autonomous === true, memoryDirectory: path.join(userDataDirectory, "project-memory"), proposalEngine: agentEngine,
     authorizedRoots: await folderPermissions.list(), authorizedRootsProvider: () => folderPermissions.list(),
-    commandApprovalProvider: approveAgentCommand
+    commandApprovalProvider: approveAgentCommand,
+    localReview: process.env.LOCALCODER_LOCAL_REVIEW !== "0",
+    localReviewHardReasoning: process.env.LOCALCODER_REVIEW_HARD_REASONING === "1"
   });
   return runAgentWithProgress(runtime, options => runtime.resume(payload.taskId, options));
 });

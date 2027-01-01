@@ -32,3 +32,32 @@ test('retry truncated JSON without accepting partial code or changing user text'
  assert.deepEqual(caps,[2400,4800])
  assert.equal(result.content,good)
 })
+
+test('opt-in browser failures trigger repair and recheck before review',async t=>{
+ const probe=require('../scripts/page-probe.cjs')
+ const drafts=[],events=[]
+ t.mock.method(probe,'verify',async (html,plan)=>{
+  assert.equal(plan.kind,'toggle')
+  drafts.push(html)
+  return drafts.length===1?'button failed':''
+ })
+ t.mock.method(globalThis,'fetch',async (_,options)=>{
+  if(drafts.length){assert.match(JSON.parse(options.body).prompt,/button failed/);assert.match(JSON.parse(options.body).prompt,/replacement JavaScript/)}
+  return Response.json({done:true,done_reason:'stop',eval_count:30,response:JSON.stringify({source_chunk:drafts.length?'document.title="fixed"':page('document.title="broken"'),complete:true})})
+ })
+ const result=await editor(__dirname)({action:'create',file:'probe.html',instruction:'Toggle a paragraph',verifyPage:true},new AbortController().signal,e=>events.push(e.stage))
+ assert.equal(drafts.length,2)
+ assert.equal(result.content,drafts[1])
+ assert.equal(result.content,page('document.title="fixed"'))
+ assert.ok(events.includes('Preparing repair'))
+})
+test('browser infrastructure failure does not trigger model repair',async t=>{
+ let calls=0
+ t.mock.method(require('../scripts/page-probe.cjs'),'verify',async()=>{throw Error('missing browser')})
+ t.mock.method(globalThis,'fetch',async ()=>{
+  calls++
+  return Response.json({done:true,done_reason:'stop',eval_count:30,response:JSON.stringify({source_chunk:page('document.title="OK"'),complete:true})})
+ })
+ await assert.rejects(editor(__dirname)({action:'create',file:'probe.html',instruction:'Build a page',verifyPage:true},new AbortController().signal),/missing browser/)
+ assert.equal(calls,1)
+})

@@ -14,7 +14,11 @@
     "bench:agent:async": "node scripts/practice-async.js",
     "bench:agent:test-repair": "node scripts/practice-test-repair.js",
     "bench:agent:architecture": "node scripts/practice-architecture.js",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js && node --check src/agent/agent-engine.js && node --check src/agent/objective-engine.js && node --check src/agent/task-state.js && node --check src/agent/planner.js && node --check src/agent/tool-registry.js && node --check src/agent/tool-executor.js && node --check src/agent/research-tools.js && node --check src/agent/project-memory.js && node --check src/agent/ollama-model.js && node --check src/agent/orchestrator.js && node --check src/agent/acceptance-verifier.js && node --check src/agent/task-store.js && node --check src/agent/agent-runtime.js && node --check src/agent/project-index.js && node --check src/permissions/recovery-store.js && node --check src/permissions/folder-permissions.js && node --check src/permissions/check-runner.js && node --check src/agent/context-manager.js"
+    "bench:suite": "node scripts/benchmark-suite.js",
+    "self-improve": "node scripts/self-improve.js",
+    "export:feedback": "node scripts/export-feedback.js",
+    "practice:feedback": "node scripts/collect-practice-feedback.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js && node --check src/agent/agent-engine.js && node --check src/agent/objective-engine.js && node --check src/agent/task-state.js && node --check src/agent/planner.js && node --check src/agent/tool-registry.js && node --check src/agent/tool-executor.js && node --check src/agent/research-tools.js && node --check src/agent/project-memory.js && node --check src/agent/ollama-model.js && node --check src/agent/orchestrator.js && node --check src/agent/acceptance-verifier.js && node --check src/agent/task-store.js && node --check src/agent/agent-runtime.js && node --check src/agent/project-index.js && node --check src/permissions/recovery-store.js && node --check src/permissions/folder-permissions.js && node --check src/permissions/check-runner.js && node --check src/agent/context-manager.js && node --check src/agent/response-parser.js && node --check src/agent/request-intent.js && node --check src/agent/computed-value.js && node --check src/agent/tool-arguments.js && node --check src/agent/test-diagnostics.js && node --check src/agent/specialists.js && node --check src/agent/self-improvement.js && node --check src/agent/candidate-repair.js && node --check src/agent/sandboxed-test-runner.js && node --check src/agent/experience-memory.js && node --check src/agent/local-review.js && node --check src/agent/model-orchestrator.js && node --check src/agent/feedback-export.js && node --check scripts/export-feedback.js && node --check scripts/collect-practice-feedback.js"
   },
   "devDependencies": {
     "electron": "^35.0.0"
@@ -24,5 +28,11 @@
   },
   "allowScripts": {
     "electron@35.7.5": true
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "fast-check": "5.0.1",
+    "web-tree-sitter": "^0.27.3",
+    "z3-solver": "5.5.0"
   }
 }

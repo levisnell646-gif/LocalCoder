@@ -25,7 +25,7 @@ async function main(){
  const started=performance.now(),progress=[]
  try{
   const edit=editor(fixture)
-  const draft=await edit({action:'create',file:'calculator.html',instruction:request},new AbortController().signal,entry=>{progress.push({...entry,atMs:Math.round(performance.now()-started)});console.log(entry.stage,entry.tokens,entry.error||"")})
+  const draft=await edit({action:'create',file:'calculator.html',instruction:request,verifyPage:true},new AbortController().signal,entry=>{progress.push({...entry,atMs:Math.round(performance.now()-started)});console.log(entry.stage,entry.tokens,entry.error||"")})
   const saved=await edit({action:'save',ticket:draft.ticket,content:draft.content})
   assert.ok(saved.snapshot,'workspace write must use the existing recovery snapshot path')
   assert.equal(await fs.readFile(path.join(fixture,'calculator.html'),'utf8'),draft.content,'saved output must read back exactly')

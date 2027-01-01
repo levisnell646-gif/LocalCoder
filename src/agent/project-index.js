@@ -1,4 +1,5 @@
 const path = require("node:path");
+const crypto = require("node:crypto");
 
 const SYMBOL_PATTERNS = [
   { language: "javascript", kind: "class", pattern: /^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)/ },
@@ -24,6 +25,13 @@ const IMPORT_PATTERNS = [
   /^\s*#include\s+[<"]([^>"]+)[>"]/,
   /^\s*using\s+([\w.]+);/
 ];
+
+const JS_EXPORT_DECLARATION = /\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*)/g;
+const JS_EXPORT_VARIABLE = /\bexport\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g;
+const JS_EXPORT_LIST = /\bexport\s*\{([^}]*)\}/g;
+const JS_MODULE_EXPORTS_OBJECT = /\bmodule\.exports\s*=\s*\{([^}]*)\}/g;
+const JS_EXPORTS_PROPERTY = /\b(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g;
+const JS_COMMONJS_ALIAS = /\bmodule\.exports\s*=\s*([A-Za-z_$][\w$]*)\s*;/g;
 
 function detectLanguage(filePath) {
   const ext = path.extname(filePath).toLowerCase();
@@ -59,6 +67,46 @@ function extractImports(filePath, content) {
   return imports;
 }
 
+function parseExportObjectFields(fields) {
+  const names = [];
+  for (const rawField of String(fields || "").split(",")) {
+    const field = rawField.trim();
+    if (!field) continue;
+    const shorthand = /^([A-Za-z_$][\w$]*)$/.exec(field);
+    if (shorthand) { names.push(shorthand[1]); continue; }
+    const alias = /^([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)$/.exec(field);
+    if (alias) names.push(alias[1]);
+  }
+  return names;
+}
+
+function extractExports(filePath, content) {
+  if (detectLanguage(filePath) !== "javascript") return [];
+  const source = String(content || "");
+  const names = new Set();
+  for (const match of source.matchAll(JS_EXPORT_DECLARATION)) names.add(match[1]);
+  for (const match of source.matchAll(JS_EXPORT_VARIABLE)) names.add(match[1]);
+  for (const match of source.matchAll(JS_EXPORT_LIST)) {
+    for (const rawField of match[1].split(",")) {
+      const field = rawField.trim();
+      if (!field) continue;
+      const alias = /^[A-Za-z_$][\w$]*\s+as\s+([A-Za-z_$][\w$]*)$/.exec(field);
+      if (alias) names.add(alias[1]);
+      else if (/^[A-Za-z_$][\w$]*$/.test(field)) names.add(field);
+    }
+  }
+  for (const match of source.matchAll(JS_MODULE_EXPORTS_OBJECT)) {
+    for (const name of parseExportObjectFields(match[1])) names.add(name);
+  }
+  for (const match of source.matchAll(JS_EXPORTS_PROPERTY)) names.add(match[1]);
+  for (const match of source.matchAll(JS_COMMONJS_ALIAS)) names.add(match[1]);
+  return [...names];
+}
+
+function contentFingerprint(content) {
+  return crypto.createHash("sha1").update(String(content ?? ""), "utf8").digest("hex");
+}
+
 function isTestFile(filePath) {
   const normalized = filePath.replace(/\\/g, "/").toLowerCase();
   const base = path.basename(normalized);
@@ -67,14 +115,53 @@ function isTestFile(filePath) {
     /(^|\/)(test_[^/]+\.py)$/.test(normalized);
 }
 
-function buildFileIndex(files) {
-  return files.map(file => ({
+function indexEntryFor(file) {
+  const content = String(file.content ?? "");
+  const fingerprint = file.fingerprint || contentFingerprint(content);
+  const exports = extractExports(file.path, content);
+  const exported = new Set(exports);
+  const symbols = extractSymbols(file.path, content).map(symbol =>
+    exported.has(symbol.name) ? { ...symbol, exported: true } : symbol
+  );
+  return {
     path: file.path,
     language: detectLanguage(file.path),
-    symbols: extractSymbols(file.path, file.content),
-    imports: extractImports(file.path, file.content),
-    isTest: isTestFile(file.path)
-  }));
+    symbols,
+    imports: extractImports(file.path, content),
+    exports,
+    isTest: isTestFile(file.path),
+    fingerprint
+  };
+}
+
+function buildFileIndex(files) {
+  return files.map(file => indexEntryFor(file));
+}
+
+// Incremental index: unchanged files (same path and content fingerprint) reuse
+// their previous symbols/imports without re-running the parsers. Changed or new
+// files are re-indexed, and deleted files are dropped from the result.
+function buildFileIndexIncremental(files, previousIndex = []) {
+  const previousByPath = new Map((Array.isArray(previousIndex) ? previousIndex : [])
+    .filter(entry => entry && typeof entry.path === "string")
+    .map(entry => [entry.path, entry]));
+  const stats = { reused: 0, reindexed: 0, removed: 0 };
+  const index = files.map(file => {
+    const content = String(file.content ?? "");
+    const fingerprint = file.fingerprint || contentFingerprint(content);
+    const previous = previousByPath.get(file.path);
+    if (previous && previous.fingerprint === fingerprint) {
+      stats.reused += 1;
+      return { ...previous };
+    }
+    stats.reindexed += 1;
+    return indexEntryFor({ ...file, fingerprint });
+  });
+  const currentPaths = new Set(files.map(file => file.path));
+  for (const previousPath of previousByPath.keys()) {
+    if (!currentPaths.has(previousPath)) stats.removed += 1;
+  }
+  return { index, stats };
 }
 
 function resolveLocalImport(importerPath, source, knownPaths) {
@@ -141,4 +228,16 @@ function selectRelevantTests(files, changedPaths) {
   return { files: filesToRun, reasons, fallbackToAllTests: fallback, method: "heuristic-import-and-filename", note: "Selection is advisory. Run the project's full test suite before final approval." };
 }
 
-module.exports = { detectLanguage, extractSymbols, extractImports, isTestFile, buildFileIndex, resolveLocalImport, buildDependencyGraph, selectRelevantTests };
+module.exports = {
+  detectLanguage,
+  extractSymbols,
+  extractImports,
+  extractExports,
+  contentFingerprint,
+  isTestFile,
+  buildFileIndex,
+  buildFileIndexIncremental,
+  resolveLocalImport,
+  buildDependencyGraph,
+  selectRelevantTests
+};

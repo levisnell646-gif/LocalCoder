@@ -77,4 +77,21 @@ function assertObjectivePreserved(task) {
   return true;
 }
 
-module.exports = { createObjectiveDraft, establishObjective, assertObjectivePreserved };
+// The immutable user request is the authority for task intent. Model-generated
+// analysis may not grant permission or replace an explicit user restriction.
+function classifyRequestIntent(request) {
+  const text = String(request || "");
+  const explicitlyReadOnly = /\b(read[- ]only|inspection[- ]only|review[- ]only|analysis[- ]only)\b/i.test(text) ||
+    /\b(?:do not|don't|must not|never)\s+(?:(?:propose|make|apply|stage)\s+or\s+)?(?:write|modify|change|edit)\s+(?:(?:any|the)\s+)?(?:files?|anything)\b/i.test(text) ||
+    /\bwithout\s+(?:writing|modifying|changing|editing)\s+(?:any\s+)?(?:files?|anything)\b|\bno\s+(?:file\s+)?(?:edits|modifications|changes)\b(?!\s+(?:to|in|of)\b)/i.test(text);
+  const repairAction = /(?:^|[.!?;,\n]\s*|\b(?:and|then)\s+|\b(?:want|need|ask)\s+you\s+to\s+)(?:(?:please|automatically|autonomously|also|can you|could you)\s+)*repair\b/i.test(text) &&
+    !/\b(?:do not|don't|must not|never)\s+repair\b|\bwithout repairing\b/i.test(text);
+  const codeAction = /\b(implement|create|add|build|fix|change|modify|update|refactor|remove|delete|write|integrate|replace|rename|optimi[sz]e|extend|introduce|generate|convert|migrate|upgrade|port|make)\b/i.test(text) || repairAction;
+  const requiresCodeProposal = !explicitlyReadOnly && codeAction;
+  const commandsForbidden = /\bdo not run (?:any )?commands?\b|\bdo not run tests?\b|\bno commands? or tests?\b|\bwithout running (?:any )?(?:commands?|tests?)\b/i.test(text);
+  const requestsTests = /\b(?:run|execute) (?:the |existing |all |actual )?tests?\b|\btest (?:the |actual |its |all )?(?:actual |existing )?(?:application|functionality|behavior|code|implementation)\b/i.test(text);
+  return {explicitlyReadOnly,requiresCodeProposal,commandsForbidden,requestsTests,
+    inspectAndRepair: requiresCodeProposal && repairAction && /\b(?:inspect|investigate|diagnose|identify|review|audit|read)\b/i.test(text)};
+}
+
+module.exports = { createObjectiveDraft, establishObjective, assertObjectivePreserved, classifyRequestIntent };

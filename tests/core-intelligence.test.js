@@ -548,6 +548,60 @@ test("orchestrator suppresses an identical read action but continues with a diff
   }
 });
 
+test("orchestrator forces a proposal-only turn after a bounded investigation loop", async () => {
+  const taskObjective = objective();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "localcoder-investigation-budget-"));
+  try {
+    const files = ["a.js", "b.js", "c.js", "d.js", "e.js", "f.js", "g.js", "h.js"];
+    for (const file of files) await fs.writeFile(path.join(root, file), "module.exports = 1;\n");
+    const decisions = [
+      ...files.map(file => ({ type: "tool_call", tool: "read_file", arguments: { path: file } })),
+      {
+        type: "tool_call",
+        tool: "propose_changes",
+        arguments: {
+          summary: "Add a greeting helper and tests.",
+          changes: [
+            { path: "greeting.js", content: 'function greet(name = "") { return "Hello, " + name + "!"; }\nmodule.exports = greet;\n' },
+            { path: "greeting.test.js", content: "const assert = require('node:assert/strict');\nconst greet = require('./greeting');\nassert.equal(greet(''), 'Hello, !');\n" }
+          ]
+        }
+      },
+      {
+        type: "final",
+        summary: "The greeting helper and tests are staged.",
+        acceptanceEvidence: [
+          { criterionId: "AC-1", status: "passed", evidence: "module.exports = greet;" },
+          { criterionId: "AC-2", status: "passed", evidence: "assert.equal(greet(''), 'Hello, !');" }
+        ]
+      }
+    ];
+    const snapshots = [];
+    const orchestrator = new AgentOrchestrator({
+      model: {
+        async respond({ messages, tools }) {
+          snapshots.push({ messages: structuredClone(messages), tools: tools.map(item => item.name) });
+          return decisions.shift();
+        }
+      },
+      executor: new ToolExecutor({ root })
+    });
+    const result = await orchestrator.run(taskObjective);
+    assert.equal(snapshots.length, 10);
+    assert.ok(snapshots.slice(0, 8).every(snapshot => snapshot.tools.includes("read_file")));
+    assert.deepEqual([...snapshots[8].tools].sort(), ["propose_changes", "propose_edits"]);
+    const nudge = JSON.parse(snapshots[8].messages.at(-1).content);
+    assert.equal(nudge.investigationBudgetReached, true);
+    assert.equal(nudge.actionsWithoutProposal, 8);
+    const budgetObservation = result.task.observations.find(item => item.type === "investigation_budget_reached");
+    assert.equal(budgetObservation.actions, 8);
+    assert.equal(result.status, "awaiting_approval");
+    assert.ok(result.proposal?.changes?.some(item => item.path === "greeting.js"));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("identical successful tool calls are blocked immediately but failed calls can retry", async () => {
   const taskObjective = objective();
   let reads = 0;

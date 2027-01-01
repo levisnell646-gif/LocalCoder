@@ -1,0 +1,20 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {requestedTestsIssue:issue}=require('../src/agent/repair-evidence');
+const req='Implement scale(n) in scale.js. Add scale.test.js with tests for n=0, n=3, and n=-2. Run tests.';
+const check=(src,r=req)=>issue(r,new Map([['scale.test.js',src]]));
+const valid='assert.equal(scale(0),0);assert.equal(scale(3),6);assert.equal(scale(-2),-4)';
+test('requested test path must be verified',()=>assert.ok(issue(req,new Map([['other.test.js',valid]]))));
+test('comments and unrelated calls cannot supply requested examples',()=>assert.match(check('assert.equal(scale(0),0);other(3); // scale(-2)').reason,/3, -2/));
+test('negative input is distinct from positive',()=>assert.ok(check(valid.replace('(-2)','(2)'))));
+test('direct assertions',()=>assert.equal(check(valid),null));
+test('table cases',()=>assert.equal(check('for(const [n,out] of [[0,0],[3,6],[-2,-4]])assert.equal(scale(n),out)'),null));
+test('does not authorize forbidden tests',()=>assert.equal(check('', 'Do not add scale.test.js.'),null));
+test('blank test file is unresolved',()=>assert.ok(check('// todo')));
+test('does not match different directory',()=>assert.ok(issue(req,new Map([['lib/scale.test.js',valid]]))));
+test('reject indirect output stream and computed console',()=>{for(const s of ['globalThis["console"][method](x)','process.stdout[key](x)'])assert.equal(require('../src/agent/repair-evidence').loggingAnalysis(s).clear,false)});
+test('numeric map proof rejects side effects and shadowed maxima',()=>{
+ const {pureMaxDivision}=require('../src/agent/repair-evidence');
+ const src='function rescale(a){const top=Math.max(...a);return a.map(x=>x/top);}module.exports={rescale};';
+ assert.equal(pureMaxDivision(src).name,'rescale');
+ for(const changed of [src.replace('const','a.pop();const'),src.replace('x=>x','top=>top'),src.replace('x/top','a.shift()/top'),src.replace('a.map','a.reverse().map')])assert.equal(pureMaxDivision(changed),null);
+});

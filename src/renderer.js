@@ -13,7 +13,7 @@ function showAgentProgress(progress) {
     progress.type === "task_started" ? "Starting task…" :
     progress.type === "objective_analysis" ? "Analyzing your request…" :
     progress.type === "checkpoint" ? "Checkpoint saved" : progress.status || "Working…";
-  $("agent-progress").textContent = label;
+  $("agent-progress").textContent = label + (progress.planSummary ? " · " + progress.planSummary : "");
   $("agent-progress").hidden = false;
   if (["completed", "partially_completed", "failed", "cancelled"].includes(progress.status)) {
     $("cancel-agent").hidden = true;
@@ -41,13 +41,14 @@ function updateResumeControl(task) {
 }
 
 async function resumeAgent() {
-  const model = $("model-select").value;
+  const localPair = $("model-select").value === "local-pair";
+  const model = localPair ? "qwen2.5-coder:7b" : $("model-select").value;
   if (!model || !resumableTaskId) return;
   $("resume-agent").disabled = true;
   $("run-agent").disabled = true;
   $("cancel-agent").hidden = false;
   try {
-    const result = await window.localcoder.resumeAgent({ model, taskId: resumableTaskId, autonomous: $("autonomous-mode").checked });
+    const result = await window.localcoder.resumeAgent({ model, localPair, taskId: resumableTaskId, autonomous: $("autonomous-mode").checked });
     updateResumeControl(result.task);
     if (result.reviewProposal) renderProposal(result.reviewProposal);
     if (result.autonomous) { await renderTree("."); await refreshRecoverySnapshots(); }
@@ -68,14 +69,25 @@ async function refreshRuntime() {
   $("runtime-label").textContent = status.connected ? "Ollama connected" : "Ollama not running";
   $("runtime-detail").textContent = status.connected ? status.models.length + " local model(s) available" : "Start Ollama to connect";
   const select = $("model-select");
+  const previousModel = select.value;
   select.replaceChildren();
   const models = status.models.length ? status.models : [""];
+  const pair = models.includes("qwen3.5:4b") && models.includes("qwen2.5-coder:7b");
+  if (pair) {
+    const option = document.createElement("option");
+    option.value = "local-pair";
+    option.textContent = "Local pair · Qwen 3.5 4B + Coder 7B";
+    select.append(option);
+  }
   for (const model of models) {
     const option = document.createElement("option");
     option.value = model;
     option.textContent = model || "No local model found";
     select.append(option);
   }
+  if (previousModel && models.includes(previousModel)) select.value = previousModel;
+  else if (pair) select.value = "local-pair";
+  else if (models.includes("gpt-oss:20b")) select.value = "gpt-oss:20b";
 }
 
 async function refreshResumableTasks() {
@@ -292,7 +304,8 @@ function renderProposal(proposal) {
 }
 
 async function requestProposal(message) {
-  const model = $("model-select").value;
+  const localPair = $("model-select").value === "local-pair";
+  const model = localPair ? "qwen2.5-coder:7b" : $("model-select").value;
   if (!model) {
     addMessage("No local model is available. Install one with Ollama, then check the connection again.", "assistant");
     return;
@@ -312,7 +325,8 @@ async function requestProposal(message) {
 }
 
 async function runAgent() {
-  const model = $("model-select").value;
+  const localPair = $("model-select").value === "local-pair";
+  const model = localPair ? "qwen2.5-coder:7b" : $("model-select").value;
   const message = $("prompt").value.trim();
   if (!model) { addMessage("No local model is available. Install one with Ollama first.", "assistant"); return; }
   if (!message) { addMessage("Enter a task before starting the agent.", "assistant"); return; }
@@ -323,7 +337,7 @@ async function runAgent() {
   $("send-button").disabled = true;
   $("cancel-agent").hidden = false;
   try {
-    const result = await window.localcoder.runAgent({ model, request: message, autonomous: $("autonomous-mode").checked });
+    const result = await window.localcoder.runAgent({ model, localPair, request: message, autonomous: $("autonomous-mode").checked });
     updateResumeControl(result.task);
     if (result.reviewProposal) {
       addMessage(result.summary || "The agent prepared changes for review. Nothing has been written.", "assistant");

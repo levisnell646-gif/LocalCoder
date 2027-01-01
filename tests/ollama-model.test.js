@@ -250,6 +250,16 @@ test("objective analysis does not invent numeric acceptance examples beyond numb
   assert.deepEqual(findUnsupportedAcceptanceNumbers("Handle empty input.", [
     { description: "Return 0 for empty input.", verification: "Check the result is 0." }
   ]), ["0"]);
+  // Count and quantifier phrases are not invented data examples; concrete values still fail closed.
+  assert.deepEqual(findUnsupportedAcceptanceNumbers("Fix both functions in strings.js so the tests pass.", [
+    { description: "Both functions in strings.js are fixed.", verification: "Verify zero test failures and two functions updated." }
+  ]), []);
+  assert.deepEqual(findUnsupportedAcceptanceNumbers("Fix both functions in strings.js so the tests pass.", [
+    { description: "Both functions are fixed.", verification: "Return 42 for two functions and zero failures." }
+  ]), ["42"]);
+  assert.deepEqual(findUnsupportedAcceptanceNumbers("Add tests for empty, positive, and mixed-sign input.", [
+    { description: "The test file covers three specific scenarios: empty, positive, and mixed-sign input.", verification: "Inspect the test file." }
+  ]), []);
 });
 
 test("objective analysis removes model-invented bans that contradict requested test creation", () => {
@@ -261,6 +271,8 @@ test("objective analysis removes model-invented bans that contradict requested t
   assert.deepEqual(analysis.exclusions, ["Do not add documentation"]);
   const unrelated = removeContradictoryTestRestrictions({ exclusions: ["Do not change existing tests"] }, "Fix the average implementation.");
   assert.deepEqual(unrelated.exclusions, ["Do not change existing tests"]);
+  const runOnly = removeContradictoryTestRestrictions({ constraints: ["Do not modify tests"] }, "Fix the bug in range.js. Run the existing tests and verify the change.");
+  assert.deepEqual(runOnly.constraints, ["Do not modify tests"]);
 });
 
 test("coding tasks cannot return final before staging a proposal", () => {
@@ -467,4 +479,36 @@ test("architecture explanation prompts require implementation reads and exact ob
   assert.match(prompt, /Read the actual implementation files/);
   assert.match(prompt, /copy one exact string/);
   assert.ok(prompt.includes("# Project uses Ollama"));
+});
+
+test("objective analysis fills a missing canonical objective from the exact request without a retry", async () => {
+  const previousFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    return fakeResponse(JSON.stringify({
+      requirements: ["Create the requested file"], constraints: [], exclusions: [], ambiguities: [],
+      acceptanceCriteria: [{ id: "AC-1", description: "The requested file is created.", verification: "Read the file back." }]
+    }));
+  };
+  try {
+    const request = "Create a file named hello.txt containing hello.";
+    const model = new OllamaModel({ model: "qwen3:4b" });
+    const result = await model.analyzeObjective(createObjectiveDraft(request));
+    assert.equal(calls, 1);
+    assert.equal(result.status, "ready");
+    assert.equal(result.canonicalObjective, request);
+    assert.equal(result.acceptanceCriteria.length, 1);
+  } finally {
+    global.fetch = previousFetch;
+  }
+});
+
+test("algorithm and debugging prompts request independent expected values without authorizing test changes", () => {
+  const tools = [{name:"read_file"},{name:"propose_changes"}];
+  const prompt = buildAgentSystemPrompt(tools,{objective:{originalRequest:"Implement a numeric validation algorithm. Do not modify tests.",constraints:["Do not modify tests."],exclusions:[]},observations:[],testResults:[]});
+  assert.match(prompt,/Derive expected outcomes from the request independently of the proposed code/);
+  assert.match(prompt,/Do not create or modify tests unless authorized/);
+  const readOnly = buildAgentSystemPrompt(tools,{objective:{originalRequest:"Explain the algorithm. Read-only.",constraints:["Read-only"],exclusions:[]},observations:[],testResults:[]});
+  assert.doesNotMatch(readOnly,/Derive expected outcomes from the request independently of the proposed code/);
 });

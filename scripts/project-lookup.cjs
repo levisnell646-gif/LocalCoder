@@ -57,7 +57,7 @@ async function traceSources(){
  for(const [file,pattern] of Object.entries(routes)){
    let ref=file
    const lines=[]
-   for(let i=0;i<30&&ref&&lines.length<16;i++){
+   for(let i=0;i<48&&ref&&lines.length<24;i++){
      const page=await browse('read',ref)
      for(const line of page.text.split('\n').slice(1)){
        if(pattern.test(line))lines.push(line.slice(0,190))
